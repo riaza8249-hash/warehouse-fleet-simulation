@@ -127,3 +127,25 @@ OK
 | V02–V06, V08, V09, V14 | Preserve earlier milestone behaviour | Complete M1–M5 regression suite | All prior tests pass with the configured baseline | All 50 prior tests passed | Pass | Existing scenario, domain, robot, navigation, movement and order-work tests |
 
 No test failures occurred.
+
+## M7 · Seeded faults and timed repair
+
+On Python 3.12.3, `python3 -m unittest discover -s tests -v` exited with
+status 0. The run used `PYTHONDONTWRITEBYTECODE=1`.
+
+```text
+Ran 73 tests in 0.105s
+
+OK
+```
+
+| ID | Scenario and purpose | Input | Expected result | Actual result | Status | Evidence |
+|---|---|---|---|---|---|---|
+| V02, V08 | Validate fault configuration and seed | Missing fault section, probability boundaries, invalid values, and missing or non-integer seed | Accept the boundaries and optional section, reject invalid fields, and require an explicit seed for configured checks | All configuration and seed assertions passed | Pass | `test_fault_settings_are_optional_and_validate_both_boundaries`, `test_invalid_fault_probability_and_duration_identify_fields`, `test_configured_faults_require_explicit_integer_seed` |
+| V08, V11 | Verify draw order and repair boundary | Two robots, probability 0 or 1, two repair ticks, and seeded replay with probability 0.5 | No faults at 0. At 1 every operational robot faults in ID order, skips draws while faulted, and can fault again on its repair tick. Equivalent seeded runs match. | No faults at 0. At 1 both robots faulted at tick 1, remained faulted through tick 2 and repaired and faulted again at tick 3. Seed 1 replay matched when fleet order was reversed. Seed 2 produced a different trace. | Pass | `test_probability_boundaries_and_two_tick_repair`, `test_same_seed_and_stable_id_draw_order` |
+| V08 | Protect unfinished orders before and after pickup | Fault before pickup, fault carrying after a committed move, repeated tick and stale assignment calls | Requeue once, preserve cargo at its actual location, keep the robot stationary, and complete once under a new assignment | The second robot took the pre-pickup order and delivered at tick 2. The carrying robot dropped at (0, 1) with energy 19, repaired and collected there at tick 5, and completed at tick 7. Replayed or stale operations did not change ownership. | Pass | `test_fault_before_pickup_reassigns_to_other_robot_in_same_tick`, `test_fault_while_carrying_drops_at_committed_pose_and_repairs_in_place` |
+| V08, V09 | Retain physical occupancy and reconcile dock claims | Faulted robot in a one-cell corridor, charging fault, and fault travelling to a dock | Faulted robot blocks movement, loses its dock claim, and retains pose and energy through repair | The corridor move was blocked. Both dock claims cleared immediately. The charging robot reclaimed its occupied dock at tick 4 and charged at tick 5. | Pass | `test_faulted_robot_still_blocks_same_layer_movement`, `test_fault_before_charge_preserves_dock_occupancy_and_reclaims_after_repair`, `test_fault_while_travelling_to_dock_releases_claim_and_prevents_step` |
+| V02–V09, V14 | Preserve earlier milestone behaviour | Complete M1–M6 regression suite, including baseline work with zero fault probability | All earlier checks pass and baseline work completes | All 63 earlier tests passed | Pass | Existing regression suite |
+
+No test failures occurred. V11 evidence here covers seeded fault-phase
+replay within the test process.

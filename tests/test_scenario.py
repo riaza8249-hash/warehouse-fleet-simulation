@@ -67,7 +67,7 @@ class ScenarioTests(unittest.TestCase):
             (self.data["orders"][2], "$.orders[2]"),
         ):
             for key in tuple(record):
-                if key == "energy":
+                if key in ("energy", "faults"):
                     continue
                 with self.subTest(path=path, key=key):
                     value = record.pop(key)
@@ -211,6 +211,28 @@ class ScenarioTests(unittest.TestCase):
                 energy[field] = value
         del energy["charge_rate"]
         self.assert_invalid("$.robots[0].energy.charge_rate: required")
+
+    def test_fault_settings_are_optional_and_validate_both_boundaries(self):
+        self.assertEqual(self.load().faults.probability, 0)
+        self.data["faults"]["probability"] = 1
+        scenario = self.load()
+        self.assertEqual((scenario.faults.probability, scenario.faults.repair_duration), (1, 2))
+        del self.data["faults"]
+        self.assertIsNone(self.load().faults)
+
+    def test_invalid_fault_probability_and_duration_identify_fields(self):
+        settings = self.data["faults"]
+        for invalid in (True, "0", -0.1, 1.1, float("nan"), float("inf")):
+            with self.subTest(probability=invalid):
+                settings["probability"] = invalid
+                self.assert_invalid("$.faults.probability")
+        settings["probability"] = 0
+        for invalid in (False, 0, -1, 2.0):
+            with self.subTest(repair_duration=invalid):
+                settings["repair_duration"] = invalid
+                self.assert_invalid("$.faults.repair_duration")
+        del settings["repair_duration"]
+        self.assert_invalid("$.faults.repair_duration: required")
 
     def test_wrong_container_types(self):
         for key, value, field in (

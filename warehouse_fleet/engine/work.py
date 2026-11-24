@@ -8,6 +8,7 @@ from ..domain.orders import Assignment, OrderKind, OrderQueue, OrderRecord, Orde
 from ..domain.robots import Robot, RobotState
 from .charging import ChargingManager
 from .dispatch import Dispatcher, route_to_work
+from .faults import FaultEvent, FaultManager, FaultPhase, FaultSettings
 from .movement import (
     INSUFFICIENT_RESERVE,
     UNSAFE_DOCK_ROUTE,
@@ -23,12 +24,17 @@ class WorkStep:
     assignments: tuple[Assignment, ...]
     moves: tuple[MoveIntent, ...]
     services: tuple[OrderRecord, ...]
+    faults: tuple[FaultEvent, ...] = ()
+    repaired: tuple[str, ...] = ()
 
 
 class OrderWork:
     """Run one explicitly numbered tick of order work for a fixed fleet."""
 
-    def __init__(self, queue: OrderQueue, robots: Iterable[Robot]) -> None:
+    def __init__(
+        self, queue: OrderQueue, robots: Iterable[Robot], *,
+        faults: FaultSettings | None = None, seed: int | None = None,
+    ) -> None:
         self._queue = queue
         self._robots = tuple(sorted(robots, key=lambda robot: robot.id))
         self._by_id = {robot.id: robot for robot in self._robots}
@@ -37,6 +43,11 @@ class OrderWork:
         self._dispatcher = Dispatcher()
         self._charging = ChargingManager(queue.warehouse)
         self._movement = MovementCoordinator(queue.warehouse, charging=self._charging)
+        if faults is not None and seed is None:
+            raise ValueError("an integer seed is required when fault settings are supplied")
+        if seed is not None and type(seed) is not int:
+            raise ValueError("fault seed must be an integer")
+        self._faults = FaultManager(faults, seed=seed) if faults is not None and seed is not None else None
 
     @property
     def dock_claims(self) -> Mapping[Location, str]:
@@ -110,6 +121,8 @@ class OrderWork:
         if type(tick) is not int or tick < queue.latest_tick:
             raise ValueError("work tick must be an integer at or after the latest queue update")
         self._movement.begin_tick(tick, self._robots)
+        fault_phase = (self._faults.apply(tick, self._robots, queue, self._charging)
+                       if self._faults is not None else FaultPhase())
         newly_charged = self._prepare_charging(tick)
         plan = self._dispatcher.plan(
             queue, (robot for robot in self._robots if robot.id not in newly_charged), self._charging
@@ -189,4 +202,5 @@ class OrderWork:
             else:
                 services.append(queue.complete(record.assignment, robot, tick=tick))
                 robot.transition(RobotState.IDLE)
-        return WorkStep(tuple(assignments), moves, tuple(services))
+        return WorkStep(tuple(assignments), moves, tuple(services), fault_phase.faults,
+                        fault_phase.repaired)

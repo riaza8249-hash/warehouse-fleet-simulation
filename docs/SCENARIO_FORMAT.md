@@ -12,6 +12,9 @@ Fields are required unless marked optional. Fields have no implicit defaults.
 | Root | `robots` | Nonempty array of robot records |
 | Root | `orders` | Array of parcel and scan records in queue order. An empty array is allowed. |
 | Root | `max_ticks` | Integer greater than zero |
+| Root | `faults` | Optional fault settings object. Omit it to disable fault checks. |
+| Fault settings | `probability` | Number from zero through one inclusive |
+| Fault settings | `repair_duration` | Positive integer in ticks |
 | Robot | `id` | Nonblank string unique among robots |
 | Robot | `type` | `picker`, `heavy_forklift`, or `drone_scanner` |
 | Robot | `start` | Coordinate |
@@ -53,5 +56,16 @@ The baseline fixture uses the example settings in A03. Each robot can
 supply its own settings. For older fixtures, callers can explicitly pass
 `capacity` and `battery` to `Scenario.to_fleet` for robots whose records omit
 `energy`. Those robots retain the earlier movement behaviour without
-charging. Fault fields arrive in M7 and the personalised robot discriminator
-in M9.
+charging. The personalised robot discriminator arrives in M9.
+
+To enable the configured fault phase, pass `faults=scenario.faults` and an
+explicit integer `seed` when constructing `OrderWork`. The baseline fixture
+uses probability zero and a repair duration of two ticks as described in
+A04. A robot faulted at tick `t` is stationary through tick
+`t + repair_duration - 1`. Repair occurs at the start of tick
+`t + repair_duration`, before the fault checks. Each operational robot,
+including newly repaired robots, receives one draw in ascending robot-ID
+order. Faulted robots consume no draws. A draw strictly below the
+configured probability causes a fault. A repaired robot that passes its
+fault check can enter charging or dispatch in that tick under the usual
+energy rules.

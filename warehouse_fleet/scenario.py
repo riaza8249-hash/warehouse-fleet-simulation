@@ -8,6 +8,7 @@ from typing import Literal, cast
 from .domain.grid import CellKind, Location, Position, Warehouse
 from .domain.orders import Order, OrderKind, validate_endpoint
 from .domain.robots import DroneScanner, EnergySettings, HeavyForklift, PickerRobot, Robot
+from .engine.faults import FaultSettings
 
 Coordinate = tuple[int, int]
 RobotType = Literal["picker", "heavy_forklift", "drone_scanner"]
@@ -52,6 +53,7 @@ class Scenario:
     robots: tuple[RobotSpec, ...]
     orders: tuple[ParcelSpec | ScanSpec, ...]
     max_ticks: int
+    faults: FaultSettings | None = None
 
     def to_warehouse(self) -> Warehouse:
         """Construct the terrain domain model from the validated grid."""
@@ -108,6 +110,21 @@ def _energy_settings(value: object, path: str) -> EnergySettings:
         integers[key] = item
     try:
         return EnergySettings(**integers)
+    except ValueError as error:
+        raise ScenarioError(f"{path}.{error}") from error
+
+
+def _fault_settings(value: object) -> FaultSettings:
+    path = "$.faults"
+    fields = _fields(value, path, "probability", "repair_duration")
+    probability = fields["probability"]
+    duration = fields["repair_duration"]
+    if type(probability) not in (int, float):
+        raise ScenarioError(f"{path}.probability: expected a number")
+    if type(duration) is not int:
+        raise ScenarioError(f"{path}.repair_duration: expected an integer")
+    try:
+        return FaultSettings(probability, duration)
     except ValueError as error:
         raise ScenarioError(f"{path}.{error}") from error
 
@@ -185,12 +202,13 @@ def _validate_starting_poses(scenario: Scenario, warehouse: Warehouse) -> None:
 
 
 def _parse(value: object) -> Scenario:
-    fields = _fields(value, "$", "grid", "robots", "orders", "max_ticks")
+    fields = _fields(value, "$", "grid", "robots", "orders", "max_ticks", optional=("faults",))
     grid = _grid(fields["grid"])
     rows, columns = len(grid), len(grid[0])
     max_ticks = fields["max_ticks"]
     if type(max_ticks) is not int or max_ticks <= 0:
         raise ScenarioError("$.max_ticks: expected a positive integer")
+    faults = _fault_settings(fields["faults"]) if "faults" in fields else None
 
     robot_records = _array(fields["robots"], "$.robots")
     if not robot_records:
@@ -233,7 +251,7 @@ def _parse(value: object) -> Scenario:
             orders.append(ScanSpec(order_id, target))
         else:
             raise ScenarioError(f"{path}.kind: expected parcel or scan")
-    scenario = Scenario(grid, tuple(robots), tuple(orders), max_ticks)
+    scenario = Scenario(grid, tuple(robots), tuple(orders), max_ticks, faults)
     warehouse = scenario.to_warehouse()
     _validate_starting_poses(scenario, warehouse)
     for index, order in enumerate(scenario.to_orders()):

@@ -184,7 +184,8 @@ class OrderWorkTests(unittest.TestCase):
         for reverse in (False, True):
             queue = OrderQueue(scenario.to_warehouse(), scenario.to_orders())
             fleet = scenario.to_fleet(capacity=20, battery=20)
-            work = OrderWork(queue, reversed(fleet) if reverse else fleet)
+            work = OrderWork(queue, reversed(fleet) if reverse else fleet,
+                             faults=scenario.faults, seed=0)
             trace = []
             for tick in range(1, scenario.max_ticks + 1):
                 trace.append(work.step(tick))

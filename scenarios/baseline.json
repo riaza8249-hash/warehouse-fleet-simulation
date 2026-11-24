@@ -17,5 +17,6 @@
     {"id": "O2", "kind": "parcel", "source": [2, 3], "destination": [1, 0], "load": "large"},
     {"id": "O3", "kind": "scan", "target": [2, 0]}
   ],
-  "max_ticks": 100
+  "max_ticks": 100,
+  "faults": {"probability": 0, "repair_duration": 2}
 }
