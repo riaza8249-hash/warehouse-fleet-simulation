@@ -58,3 +58,27 @@ OK
 | V02, V03, V14 | Preserve earlier milestone behaviour | Complete M1 and M2 suites | Existing loader and domain checks pass | All 21 existing tests passed | Pass | `test_scenario.py`, `test_domain.py` |
 
 No test failures occurred. V04 evidence here covers the three baseline types.
+
+## M4 · Navigation and movement coordination
+
+On Python 3.12.3, `python3 -m unittest discover -s tests -v` exited
+with status 0. The run used `PYTHONDONTWRITEBYTECODE=1`. The interpreter
+reported a recursion limit of 1,000.
+
+```text
+Ran 39 tests in 0.101s
+
+OK
+```
+
+| ID | Scenario and purpose | Input | Expected result | Actual result | Status | Evidence |
+|---|---|---|---|---|---|---|
+| V06 | Compare both shortest-path planners | Open, narrow, blocked, excluded-cell and dock fixtures | Same legal shortest route or unreachable result, with deterministic tie order | Both planners returned the expected routes and unreachable results | Pass | `NavigationTests` |
+| V06 | Distinguish stack exhaustion from no route | One-row grid of 1,001 floor cells | Iterative BFS reaches the goal and recursive BFS signals exhaustion | Iterative BFS returned a route of 1,001 cells and recursive BFS raised `RouteRecursionLimit` | Pass | `test_recursion_exhaustion_is_distinct_from_unreachability` |
+| V09 | Verify priority, destination reservation and alternate approval | Two pickers contest a narrow aisle, with reversed fleet and request input orders | ID breaks the tie, the losing robot can reserve its alternate, and both runs commit identical moves | Both runs committed the same two intents and applied one debit to each robot on commit | Pass | `test_reservation_and_approved_alternate_are_deterministic` |
+| V09 | Verify occupancy, move guards and tick limits | Swaps, following, layered floor and dock moves, stale state and invalid intents | Start-of-tick occupancy holds, valid layer sharing succeeds, and invalid moves leave pose and energy intact | All assertions passed | Pass | `MovementTests` |
+| V02, V03, V04, V14 | Preserve earlier milestone behaviour | Existing M1–M3 tests | All prior tests pass | All 26 prior tests passed | Pass | `test_scenario.py`, `test_domain.py`, `test_baseline_robots.py` |
+
+An initial module import check failed because `collections.abc` exposes
+`Set` rather than `AbstractSet`. The planner now uses `collections.abc.Set`
+and both planner and coordinator modules loaded successfully in the full suite.

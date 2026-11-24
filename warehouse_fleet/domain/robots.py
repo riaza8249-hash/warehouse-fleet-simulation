@@ -97,8 +97,8 @@ class Robot(ABC):
                 raise ValueError("charging must reach capacity before returning to idle")
         self._state = state
 
-    def commit_move(self, target: Location, *, energy_cost: int) -> None:
-        """Apply an already authorised step and its energy debit."""
+    def validate_move(self, target: Location, *, energy_cost: int) -> None:
+        """Check local movement preconditions without changing state."""
         if self.state not in (RobotState.WORKING, RobotState.TO_CHARGE):
             raise ValueError(f"cannot move while {self.state.value}")
         if not isinstance(target, Location):
@@ -108,6 +108,10 @@ class Robot(ABC):
             raise ValueError("move target must be one orthogonal step away")
         if type(energy_cost) is not int or not 0 < energy_cost <= self.battery:
             raise ValueError("move cost must be a positive integer within available battery")
+
+    def commit_move(self, target: Location, *, energy_cost: int) -> None:
+        """Apply an already authorised step and its energy debit."""
+        self.validate_move(target, energy_cost=energy_cost)
         self._position = Position(target, self.layer)
         self._battery -= energy_cost
 
