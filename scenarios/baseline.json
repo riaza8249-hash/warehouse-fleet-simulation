@@ -1,0 +1,18 @@
+{
+  "grid": [
+    ["shelf", "floor", "narrow_aisle", "floor"],
+    ["floor", "floor", "floor", "dock"],
+    ["blocked", "floor", "floor", "shelf"]
+  ],
+  "robots": [
+    {"id": "P1", "type": "picker", "start": [0, 1]},
+    {"id": "F1", "type": "heavy_forklift", "start": [2, 1]},
+    {"id": "D1", "type": "drone_scanner", "start": [0, 0]}
+  ],
+  "orders": [
+    {"id": "O1", "kind": "parcel", "source": [0, 0], "destination": [0, 3], "load": "small"},
+    {"id": "O2", "kind": "parcel", "source": [2, 3], "destination": [1, 0], "load": "large"},
+    {"id": "O3", "kind": "scan", "target": [2, 0]}
+  ],
+  "max_ticks": 100
+}

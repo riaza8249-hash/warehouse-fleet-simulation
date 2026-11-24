@@ -1,0 +1,34 @@
+# M1 scenario JSON format
+
+Pass a UTF-8 JSON file path to `warehouse_fleet.scenario.load_scenario`.
+The loader returns immutable scenario data and raises `ScenarioError`
+with the file path and relevant field or JSON location when available.
+Object keys are case-sensitive and duplicate or unknown keys are rejected.
+Every listed field is required and has no default.
+
+| Object | Field | Type and allowed values |
+|---|---|---|
+| Root | `grid` | Nonempty array of rows, each a nonempty array of equal length. Cells are `floor`, `shelf`, `dock`, `narrow_aisle`, or `blocked`. Shelves and docks are defined by these cells. |
+| Root | `robots` | Nonempty array of robot records |
+| Root | `orders` | Array of parcel and scan records in queue order. An empty array is allowed. |
+| Root | `max_ticks` | Integer greater than zero |
+| Robot | `id` | Nonblank string unique among robots |
+| Robot | `type` | `picker`, `heavy_forklift`, or `drone_scanner` |
+| Robot | `start` | Coordinate |
+| Parcel or scan | `id` | Nonblank string unique across both order kinds |
+| Parcel | `kind` | `parcel` |
+| Parcel | `source` | Coordinate |
+| Parcel | `destination` | Coordinate |
+| Parcel | `load` | `small` or `large` |
+| Scan | `kind` | `scan` |
+| Scan | `target` | Coordinate |
+
+A coordinate is a JSON array of exactly two integers in `[row, column]`
+order. Indices start at zero and must fall within the grid. Boolean and
+fractional values are invalid for integer fields. IDs are case-sensitive
+and preserved as supplied.
+
+See [baseline.json](../scenarios/baseline.json) for an example. Terrain
+eligibility, occupancy, and service feasibility depend on later domain
+milestones. Energy fields arrive in M6, fault fields in M7, and the
+personalised robot discriminator in M9.

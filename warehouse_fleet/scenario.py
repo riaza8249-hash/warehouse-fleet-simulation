@@ -1,0 +1,180 @@
+"""Read and validate scenario JSON at the package boundary."""
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal, cast
+
+Coordinate = tuple[int, int]
+RobotType = Literal["picker", "heavy_forklift", "drone_scanner"]
+LoadSize = Literal["small", "large"]
+TERRAIN = ("floor", "shelf", "dock", "narrow_aisle", "blocked")
+
+
+class ScenarioError(ValueError):
+    """A scenario file could not be read or failed validation."""
+
+
+@dataclass(frozen=True, slots=True)
+class RobotSpec:
+    id: str
+    type: RobotType
+    start: Coordinate
+
+
+@dataclass(frozen=True, slots=True)
+class ParcelSpec:
+    id: str
+    source: Coordinate
+    destination: Coordinate
+    load: LoadSize
+
+
+@dataclass(frozen=True, slots=True)
+class ScanSpec:
+    id: str
+    target: Coordinate
+
+
+@dataclass(frozen=True, slots=True)
+class Scenario:
+    grid: tuple[tuple[str, ...], ...]
+    robots: tuple[RobotSpec, ...]
+    orders: tuple[ParcelSpec | ScanSpec, ...]
+    max_ticks: int
+
+
+def _fields(value: object, path: str, *required: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ScenarioError(f"{path}: expected an object")
+    for field in required:
+        if field not in value:
+            raise ScenarioError(f"{path}.{field}: required field is missing")
+    for field in value:
+        if field not in required:
+            raise ScenarioError(f"{path}.{field}: unknown field")
+    return value
+
+
+def _array(value: object, path: str) -> list[object]:
+    if not isinstance(value, list):
+        raise ScenarioError(f"{path}: expected an array")
+    return value
+
+
+def _unique_id(value: object, path: str, seen: set[str]) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ScenarioError(f"{path}: expected a nonblank string")
+    if value in seen:
+        raise ScenarioError(f"{path}: duplicate ID {value!r}")
+    seen.add(value)
+    return value
+
+
+def _coordinate(value: object, path: str, rows: int, columns: int) -> Coordinate:
+    parts = _array(value, path)
+    if len(parts) != 2:
+        raise ScenarioError(f"{path}: expected a [row, column] pair")
+    row, column = parts
+    if type(row) is not int or type(column) is not int:
+        raise ScenarioError(f"{path}: row and column must be integers")
+    if not (0 <= row < rows and 0 <= column < columns):
+        raise ScenarioError(f"{path}: expected row in 0..{rows - 1} "
+                            f"and column in 0..{columns - 1}")
+    return row, column
+
+
+def _grid(value: object) -> tuple[tuple[str, ...], ...]:
+    rows = _array(value, "$.grid")
+    if not rows:
+        raise ScenarioError("$.grid: expected at least one row")
+    width = len(_array(rows[0], "$.grid[0]"))
+    if width == 0:
+        raise ScenarioError("$.grid[0]: expected at least one terrain cell")
+    grid: list[tuple[str, ...]] = []
+    for index, row in enumerate(rows):
+        path = f"$.grid[{index}]"
+        cells = _array(row, path)
+        if len(cells) != width:
+            raise ScenarioError(f"{path}: expected {width} terrain cells")
+        validated: list[str] = []
+        for column, cell in enumerate(cells):
+            if not isinstance(cell, str) or cell not in TERRAIN:
+                raise ScenarioError(f"{path}[{column}]: expected one of {', '.join(TERRAIN)}")
+            validated.append(cell)
+        grid.append(tuple(validated))
+    return tuple(grid)
+
+
+def _parse(value: object) -> Scenario:
+    fields = _fields(value, "$", "grid", "robots", "orders", "max_ticks")
+    grid = _grid(fields["grid"])
+    rows, columns = len(grid), len(grid[0])
+    max_ticks = fields["max_ticks"]
+    if type(max_ticks) is not int or max_ticks <= 0:
+        raise ScenarioError("$.max_ticks: expected a positive integer")
+
+    robot_records = _array(fields["robots"], "$.robots")
+    if not robot_records:
+        raise ScenarioError("$.robots: expected at least one robot")
+    robots: list[RobotSpec] = []
+    robot_ids: set[str] = set()
+    for index, record in enumerate(robot_records):
+        path = f"$.robots[{index}]"
+        robot = _fields(record, path, "id", "type", "start")
+        robot_id = _unique_id(robot["id"], f"{path}.id", robot_ids)
+        robot_type = robot["type"]
+        if robot_type not in ("picker", "heavy_forklift", "drone_scanner"):
+            raise ScenarioError(f"{path}.type: expected picker, heavy_forklift or drone_scanner")
+        start = _coordinate(robot["start"], f"{path}.start", rows, columns)
+        robots.append(RobotSpec(robot_id, cast(RobotType, robot_type), start))
+
+    orders: list[ParcelSpec | ScanSpec] = []
+    order_ids: set[str] = set()
+    for index, record in enumerate(_array(fields["orders"], "$.orders")):
+        path = f"$.orders[{index}]"
+        if not isinstance(record, dict):
+            raise ScenarioError(f"{path}: expected an object")
+        kind = record.get("kind")
+        if "kind" not in record:
+            raise ScenarioError(f"{path}.kind: required field is missing")
+        if kind == "parcel":
+            parcel = _fields(record, path, "id", "kind", "source", "destination", "load")
+            order_id = _unique_id(parcel["id"], f"{path}.id", order_ids)
+            source = _coordinate(parcel["source"], f"{path}.source", rows, columns)
+            destination = _coordinate(parcel["destination"], f"{path}.destination", rows, columns)
+            load = parcel["load"]
+            if load not in ("small", "large"):
+                raise ScenarioError(f"{path}.load: expected small or large")
+            orders.append(ParcelSpec(order_id, source, destination, cast(LoadSize, load)))
+        elif kind == "scan":
+            scan = _fields(record, path, "id", "kind", "target")
+            order_id = _unique_id(scan["id"], f"{path}.id", order_ids)
+            target = _coordinate(scan["target"], f"{path}.target", rows, columns)
+            orders.append(ScanSpec(order_id, target))
+        else:
+            raise ScenarioError(f"{path}.kind: expected parcel or scan")
+    return Scenario(grid, tuple(robots), tuple(orders), max_ticks)
+
+
+def _json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ScenarioError(f"duplicate JSON object key {key!r}")
+        result[key] = value
+    return result
+
+
+def load_scenario(path: str | Path) -> Scenario:
+    """Load a UTF-8 scenario file and return immutable validated data."""
+    source = Path(path)
+    try:
+        value = json.loads(source.read_text(encoding="utf-8"), object_pairs_hook=_json_object)
+        return _parse(value)
+    except json.JSONDecodeError as error:
+        raise ScenarioError(
+            f"{source}: invalid JSON at line {error.lineno}, column {error.colno}: {error.msg}"
+        ) from error
+    except (OSError, UnicodeError, ValueError, RecursionError) as error:
+        raise ScenarioError(f"{source}: {error}") from error
