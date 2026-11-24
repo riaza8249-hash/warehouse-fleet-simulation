@@ -28,7 +28,12 @@ order. Indices start at zero and must fall within the grid. Boolean and
 fractional values are invalid for integer fields. IDs are case-sensitive
 and preserved as supplied.
 
-See [baseline.json](../scenarios/baseline.json) for an example. Terrain
-eligibility, occupancy, and service feasibility depend on later domain
-milestones. Energy fields arrive in M6, fault fields in M7, and the
+See [baseline.json](../scenarios/baseline.json) for an example.
+
+Starting positions must match the robot's terrain and layer. A picker can
+start on floor, narrow aisle, or dock cells. A heavy forklift can start on
+floor or dock cells. A drone scanner can start over any terrain. Robots on
+the same layer must start in distinct cells. A dock can have only one
+starting occupant across both layers. Service feasibility is checked in
+later milestones. Energy fields arrive in M6, fault fields in M7, and the
 personalised robot discriminator in M9.

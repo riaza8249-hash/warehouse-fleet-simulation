@@ -130,6 +130,42 @@ class ScenarioTests(unittest.TestCase):
         self.data["orders"][2]["load"] = "small"
         self.assert_invalid("$.orders[2].load: unknown field")
 
+    def test_starting_terrain_compatibility(self):
+        for index, start, terrain in (
+            (0, [0, 0], "shelf"),
+            (0, [2, 0], "blocked"),
+            (1, [0, 2], "narrow_aisle"),
+        ):
+            with self.subTest(index=index, terrain=terrain):
+                robot = self.data["robots"][index]
+                original = robot["start"]
+                robot["start"] = start
+                self.assert_invalid(f"$.robots[{index}].start: {robot['type']} cannot start on {terrain}")
+                robot["start"] = original
+        self.data["robots"][0]["start"] = [0, 2]
+        self.data["robots"][2]["start"] = [2, 0]
+        self.assertEqual([robot.start for robot in self.load().robots], [(0, 2), (2, 1), (2, 0)])
+
+    def test_same_layer_start_collision(self):
+        self.data["robots"][1]["start"] = [0, 1]
+        self.assert_invalid("$.robots[1].start: ground position already occupied by 'P1'")
+        self.data["robots"][1]["start"] = [2, 1]
+        self.data["robots"].append({"id": "D2", "type": "drone_scanner", "start": [0, 0]})
+        self.assert_invalid("$.robots[3].start: air position already occupied by 'D1'")
+
+    def test_distinct_layers_can_share_floor_but_not_dock(self):
+        self.data["robots"][2]["start"] = [0, 1]
+        scenario = self.load()
+        self.assertEqual(scenario.robots[0].start, scenario.robots[2].start)
+        for first, second in ((0, 2), (2, 0)):
+            with self.subTest(first=first, second=second):
+                robots = self.data["robots"]
+                robots[first]["start"] = [1, 3]
+                self.load()
+                robots[second]["start"] = [1, 3]
+                self.assert_invalid(f"$.robots[2].start: dock already occupied by '{robots[0]['id']}'")
+                robots[0]["start"] = robots[2]["start"] = [0, 1]
+
     def test_wrong_container_types(self):
         for key, value, field in (
             ("robots", {}, "$.robots"),

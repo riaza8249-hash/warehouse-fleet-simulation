@@ -39,3 +39,22 @@ OK
 | V02 | Preserve M1 loader behaviour and construct a warehouse | Existing M1 fixtures and baseline scenario conversion | Existing validation passes and conversion supplies typed terrain | All 10 M1 tests and the conversion test passed | Pass | `ScenarioTests`, `test_loaded_scenario_constructs_warehouse` |
 
 No test failures occurred.
+
+## M3 · Three baseline robot types
+
+On Python 3.12.3, `python3 -m unittest discover -s tests -v` exited
+with status 0. The run used `PYTHONDONTWRITEBYTECODE=1`.
+
+```text
+Ran 26 tests in 0.037s
+
+OK
+```
+
+| ID | Scenario and purpose | Input | Expected result | Actual result | Status | Evidence |
+|---|---|---|---|---|---|---|
+| V04 | Verify baseline robot capabilities and fixed layers | All terrain kinds, parcel and scan work with or without loads, and incompatible layers | Picker handles small parcels, forklift handles large parcels and excludes narrow aisles, drone scans without carrying, and all three reject incompatible layers | All capability and constructor assertions passed | Pass | `BaselineRobotTests` |
+| V02 | Verify starting terrain and occupancy | Shelf, blocked and narrow aisle starts, two robots on the same layer, ground and air co-location on floor and dock cells | Invalid terrain and same-layer collisions rejected, cross-layer floor sharing accepted, cross-layer dock sharing rejected | All loader assertions passed | Pass | `test_starting_terrain_compatibility`, `test_same_layer_start_collision`, `test_distinct_layers_can_share_floor_but_not_dock` |
+| V02, V03, V14 | Preserve earlier milestone behaviour | Complete M1 and M2 suites | Existing loader and domain checks pass | All 21 existing tests passed | Pass | `test_scenario.py`, `test_domain.py` |
+
+No test failures occurred. V04 evidence here covers the three baseline types.

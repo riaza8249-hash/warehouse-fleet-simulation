@@ -5,12 +5,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
-from .domain.grid import CellKind, Warehouse
+from .domain.grid import CellKind, Location, Position, Warehouse
+from .domain.robots import DroneScanner, HeavyForklift, PickerRobot
 
 Coordinate = tuple[int, int]
 RobotType = Literal["picker", "heavy_forklift", "drone_scanner"]
 LoadSize = Literal["small", "large"]
 TERRAIN = ("floor", "shelf", "dock", "narrow_aisle", "blocked")
+_ROBOT_CLASSES = {
+    "picker": PickerRobot,
+    "heavy_forklift": HeavyForklift,
+    "drone_scanner": DroneScanner,
+}
 
 
 class ScenarioError(ValueError):
@@ -112,6 +118,29 @@ def _grid(value: object) -> tuple[tuple[str, ...], ...]:
     return tuple(grid)
 
 
+def _validate_starting_poses(scenario: Scenario) -> None:
+    warehouse = scenario.to_warehouse()
+    occupied: dict[Position, str] = {}
+    occupied_docks: dict[Location, str] = {}
+    for index, robot in enumerate(scenario.robots):
+        robot_class = _ROBOT_CLASSES[robot.type]
+        location = Location(*robot.start)
+        position = Position(location, robot_class.START_LAYER)
+        terrain = warehouse.kind_at(location)
+        path = f"$.robots[{index}].start"
+        if not robot_class.can_enter(terrain):
+            raise ScenarioError(f"{path}: {robot.type} cannot start on {terrain.value}")
+        if terrain is CellKind.DOCK and location in occupied_docks:
+            raise ScenarioError(f"{path}: dock already occupied by {occupied_docks[location]!r}")
+        if position in occupied:
+            raise ScenarioError(
+                f"{path}: {position.layer.value} position already occupied by {occupied[position]!r}"
+            )
+        occupied[position] = robot.id
+        if terrain is CellKind.DOCK:
+            occupied_docks[location] = robot.id
+
+
 def _parse(value: object) -> Scenario:
     fields = _fields(value, "$", "grid", "robots", "orders", "max_ticks")
     grid = _grid(fields["grid"])
@@ -130,7 +159,7 @@ def _parse(value: object) -> Scenario:
         robot = _fields(record, path, "id", "type", "start")
         robot_id = _unique_id(robot["id"], f"{path}.id", robot_ids)
         robot_type = robot["type"]
-        if robot_type not in ("picker", "heavy_forklift", "drone_scanner"):
+        if not isinstance(robot_type, str) or robot_type not in _ROBOT_CLASSES:
             raise ScenarioError(f"{path}.type: expected picker, heavy_forklift or drone_scanner")
         start = _coordinate(robot["start"], f"{path}.start", rows, columns)
         robots.append(RobotSpec(robot_id, cast(RobotType, robot_type), start))
@@ -160,7 +189,9 @@ def _parse(value: object) -> Scenario:
             orders.append(ScanSpec(order_id, target))
         else:
             raise ScenarioError(f"{path}.kind: expected parcel or scan")
-    return Scenario(grid, tuple(robots), tuple(orders), max_ticks)
+    scenario = Scenario(grid, tuple(robots), tuple(orders), max_ticks)
+    _validate_starting_poses(scenario)
+    return scenario
 
 
 def _json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:

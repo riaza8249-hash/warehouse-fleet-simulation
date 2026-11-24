@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 from enum import Enum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from .grid import CellKind, Layer, Location, Position
 
@@ -29,11 +29,15 @@ _TRANSITIONS = {
 class Robot(ABC):
     """Own a robot's pose, battery and activity state."""
 
+    START_LAYER: ClassVar[Layer | None] = None
+
     def __init__(self, robot_id: str, position: Position, *, capacity: int, battery: int) -> None:
         if not isinstance(robot_id, str) or not robot_id.strip():
             raise ValueError("robot ID must be a nonblank string")
         if not isinstance(position, Position):
             raise TypeError("position must be a Position")
+        if self.START_LAYER is not None and position.layer is not self.START_LAYER:
+            raise ValueError(f"{type(self).__name__} requires the {self.START_LAYER.value} layer")
         if type(capacity) is not int or capacity <= 0:
             raise ValueError("capacity must be a positive integer")
         if type(battery) is not int or not 0 <= battery <= capacity:
@@ -113,3 +117,42 @@ class Robot(ABC):
         if type(amount) is not int or amount <= 0:
             raise ValueError("charge amount must be a positive integer")
         self._battery = min(self._capacity, self.battery + amount)
+
+
+class PickerRobot(Robot):
+    START_LAYER: ClassVar[Layer] = Layer.GROUND
+
+    @staticmethod
+    def can_enter(kind: CellKind) -> bool:
+        return kind in (CellKind.FLOOR, CellKind.NARROW_AISLE, CellKind.DOCK)
+
+    def can_service(
+        self, kind: Literal["parcel", "scan"], load: Literal["small", "large"] | None
+    ) -> bool:
+        return kind == "parcel" and load == "small"
+
+
+class HeavyForklift(Robot):
+    START_LAYER: ClassVar[Layer] = Layer.GROUND
+
+    @staticmethod
+    def can_enter(kind: CellKind) -> bool:
+        return kind in (CellKind.FLOOR, CellKind.DOCK)
+
+    def can_service(
+        self, kind: Literal["parcel", "scan"], load: Literal["small", "large"] | None
+    ) -> bool:
+        return kind == "parcel" and load == "large"
+
+
+class DroneScanner(Robot):
+    START_LAYER: ClassVar[Layer] = Layer.AIR
+
+    @staticmethod
+    def can_enter(kind: CellKind) -> bool:
+        return isinstance(kind, CellKind)
+
+    def can_service(
+        self, kind: Literal["parcel", "scan"], load: Literal["small", "large"] | None
+    ) -> bool:
+        return kind == "scan" and load is None
