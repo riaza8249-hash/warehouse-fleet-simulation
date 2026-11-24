@@ -7,6 +7,7 @@ from ..domain.grid import Location
 from ..domain.orders import Assignment, OrderKind, OrderQueue, OrderRecord, OrderStatus
 from ..domain.robots import Robot, RobotState
 from .charging import ChargingManager
+from .deadlock import Cycle, DeadlockEvent, DeadlockResolver, Objective, YieldPlan, wait_dependencies
 from .dispatch import Dispatcher, route_to_work
 from .faults import FaultEvent, FaultManager, FaultPhase, FaultSettings
 from .movement import (
@@ -16,7 +17,7 @@ from .movement import (
     MoveIntent,
     MovementCoordinator,
 )
-from .navigation import Route
+from .navigation import Route, iterative_route
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +27,7 @@ class WorkStep:
     services: tuple[OrderRecord, ...]
     faults: tuple[FaultEvent, ...] = ()
     repaired: tuple[str, ...] = ()
+    deadlocks: tuple[DeadlockEvent, ...] = ()
 
 
 class OrderWork:
@@ -43,6 +45,7 @@ class OrderWork:
         self._dispatcher = Dispatcher()
         self._charging = ChargingManager(queue.warehouse)
         self._movement = MovementCoordinator(queue.warehouse, charging=self._charging)
+        self._deadlock = DeadlockResolver(queue.warehouse)
         if faults is not None and seed is None:
             raise ValueError("an integer seed is required when fault settings are supplied")
         if seed is not None and type(seed) is not int:
@@ -52,6 +55,14 @@ class OrderWork:
     @property
     def dock_claims(self) -> Mapping[Location, str]:
         return self._charging.claims
+
+    @property
+    def unresolved_deadlocks(self) -> tuple[tuple[str, ...], ...]:
+        return self._deadlock.unresolved
+
+    @property
+    def deadlocks_resolved(self) -> int:
+        return self._deadlock.resolved_count
 
     def _interrupt_for_charge(self, robot: Robot, tick: int) -> None:
         record = self._queue.active_for(robot.id)
@@ -116,6 +127,70 @@ class OrderWork:
         elif decision.reason == UNSAFE_DOCK_ROUTE and robot.state is RobotState.TO_CHARGE:
             self._lose_claim(robot)
 
+    def _objectives(self, *, include_arrivals: bool = False) -> dict[str, Objective]:
+        objectives: dict[str, Objective] = {}
+        for robot in self._robots:
+            if robot.state is RobotState.WORKING:
+                record = self._queue.active_for(robot.id)
+                if record is not None and record.assignment is not None:
+                    objectives[robot.id] = (record.assignment, record.status)
+            elif robot.state is RobotState.TO_CHARGE or (
+                include_arrivals and robot.state is RobotState.CHARGING
+            ):
+                dock = self._charging.dock_for(robot.id)
+                if dock is not None:
+                    objectives[robot.id] = dock
+        return objectives
+
+    @staticmethod
+    def _move_cost(robot: Robot) -> int:
+        return robot.energy.move_cost if robot.energy is not None else 1
+
+    def _can_continue(
+        self, robot: Robot, start: Location, remaining: int, *, excluded: Set[Location] = frozenset()
+    ) -> bool:
+        warehouse = self._queue.warehouse
+        if robot.state is RobotState.TO_CHARGE:
+            dock = self._charging.dock_for(robot.id)
+            onward = None if dock is None else iterative_route(
+                warehouse, robot, start, dock, excluded=excluded
+            )
+            return onward is not None and (len(onward) - 1) * self._move_cost(robot) <= remaining
+        record = self._queue.active_for(robot.id)
+        if robot.state is not RobotState.WORKING or record is None:
+            return False
+        return route_to_work(
+            warehouse, robot, record, start=start, excluded=excluded,
+            feasible_route=lambda path: self._charging.work_route_is_safe(robot, path, remaining),
+        ) is not None
+
+    def _safe_yield(self, robot: Robot, route: Route, members: Cycle) -> bool:
+        remaining = robot.battery - (len(route) - 1) * self._move_cost(robot)
+        if remaining < 0:
+            return False
+        if (robot.state is RobotState.WORKING
+                and not self._charging.work_route_is_safe(robot, route, robot.battery)):
+            return False
+        refuge = route[-1]
+        if not self._can_continue(robot, refuge, remaining):
+            return False
+        # A refuge must leave the other members a route around the occupied cell
+        # while the yielding robot holds it.
+        for robot_id in members:
+            peer = self._by_id[robot_id]
+            if (peer.id != robot.id and peer.layer is robot.layer
+                    and not self._can_continue(peer, peer.location, peer.battery, excluded={refuge})):
+                return False
+        return True
+
+    def _would_block_yield(
+        self, robot: Robot, target: Location, plan: YieldPlan | None
+    ) -> bool:
+        return (
+            plan is not None and robot.id in plan.members
+            and robot.layer is self._by_id[plan.robot_id].layer and target in plan.route[1:]
+        )
+
     def step(self, tick: int) -> WorkStep:
         queue = self._queue
         if type(tick) is not int or tick < queue.latest_tick:
@@ -144,8 +219,14 @@ class OrderWork:
             if robot.state is RobotState.WORKING
             and (record := queue.active_for(robot.id)) is not None
         }
+        yield_plan, deadlock_events = self._deadlock.propose_yield(
+            self._by_id, self._objectives(), self._safe_yield
+        )
+        yielding = yield_plan.robot_id if yield_plan is not None else None
         intents = []
         for robot in self._robots:
+            if robot.id == yielding:
+                continue
             if robot.state is RobotState.TO_CHARGE:
                 route = self._travel_route(robot)
             elif robot.id in active:
@@ -154,16 +235,25 @@ class OrderWork:
                 route = routes[robot.id]
             else:
                 continue
-            if route is not None and len(route) > 1:
-                cost = robot.energy.move_cost if robot.energy is not None else 1
+            if (route is not None and len(route) > 1
+                    and not self._would_block_yield(robot, route[1], yield_plan)):
+                cost = self._move_cost(robot)
                 intents.append(MoveIntent(robot.id, robot.layer, robot.location, route[1], energy_cost=cost))
+        if yield_plan is not None and len(yield_plan.route) > 1:
+            robot = self._by_id[yield_plan.robot_id]
+            priority = min((intent.priority for intent in intents), default=0) - 1
+            intents.append(MoveIntent(
+                robot.id, robot.layer, robot.location, yield_plan.route[1],
+                priority=priority, energy_cost=self._move_cost(robot),
+            ))
 
         alternates = []
-        for decision in self._movement.request(intents, dock_claims=self.dock_claims):
+        primary = self._movement.request(intents, dock_claims=self.dock_claims)
+        for decision in primary:
             if decision.approved:
                 continue
             self._apply_energy_denial(decision, tick)
-            if decision.blocker_id is None:
+            if decision.blocker_id is None or decision.intent.robot_id == yielding:
                 continue
             intent = decision.intent
             robot = self._by_id[intent.robot_id]
@@ -176,12 +266,13 @@ class OrderWork:
                     routes[robot.id] = route
             else:
                 continue
-            if route is not None and len(route) > 1:
+            if (route is not None and len(route) > 1
+                    and not self._would_block_yield(robot, route[1], yield_plan)):
                 alternates.append(replace(intent, target=route[1]))
-        if alternates:
-            for decision in self._movement.request(alternates):
-                if not decision.approved:
-                    self._apply_energy_denial(decision, tick)
+        alternate_decisions = self._movement.request(alternates) if alternates else ()
+        for decision in alternate_decisions:
+            if not decision.approved:
+                self._apply_energy_denial(decision, tick)
         moves = self._movement.commit_batch()
         for intent in moves:
             robot = self._by_id[intent.robot_id]
@@ -190,8 +281,15 @@ class OrderWork:
             elif robot.state is RobotState.WORKING and robot.is_low:
                 self._interrupt_for_charge(robot, tick)
 
+        eligible = self._objectives()
+        dependencies = wait_dependencies(
+            primary + alternate_decisions, moves, (robot_id for robot_id in eligible if robot_id != yielding)
+        )
+        movement_objectives = self._objectives(include_arrivals=True)
         services = []
         for robot_id, record in active.items():
+            if robot_id == yielding:
+                continue
             robot = self._by_id[robot_id]
             route = routes[robot_id]
             if (robot.state is not RobotState.WORKING or route is None
@@ -202,5 +300,8 @@ class OrderWork:
             else:
                 services.append(queue.complete(record.assignment, robot, tick=tick))
                 robot.transition(RobotState.IDLE)
+        deadlock_events += self._deadlock.observe_progress(
+            tick, dependencies, yield_plan, moves, movement_objectives
+        )
         return WorkStep(tuple(assignments), moves, tuple(services), fault_phase.faults,
-                        fault_phase.repaired)
+                        fault_phase.repaired, deadlock_events)

@@ -24,25 +24,27 @@ def route_to_work(
     warehouse: Warehouse, robot: Robot, record: OrderRecord, *,
     excluded: Set[Location] = frozenset(),
     feasible_route: Callable[[Route], bool] | None = None,
+    start: Location | None = None,
 ) -> Route | None:
     """Find the shortest next leg that still allows the order to be completed."""
     order = record.order
+    start = robot.location if start is None else start
     if order.kind is OrderKind.SCAN:
         goals = service_locations(warehouse, robot, order, order.source)
-        routes = _routes_to(warehouse, robot, robot.location, goals, excluded)
+        routes = _routes_to(warehouse, robot, start, goals, excluded)
         return min(filter(feasible_route, routes), key=len, default=None)
 
     if order.destination is None:
         raise ValueError("parcel is missing its destination")
     destinations = service_locations(warehouse, robot, order, order.destination)
     if record.status is OrderStatus.IN_PROGRESS:
-        routes = _routes_to(warehouse, robot, robot.location, destinations, excluded)
+        routes = _routes_to(warehouse, robot, start, destinations, excluded)
         return min(filter(feasible_route, routes), key=len, default=None)
     if record.cargo_location is None:
         return None
     pickups = service_locations(warehouse, robot, order, record.cargo_location,
                                 dropped=record.cargo_dropped)
-    reachable_pickups = _routes_to(warehouse, robot, robot.location, pickups, excluded)
+    reachable_pickups = _routes_to(warehouse, robot, start, pickups, excluded)
     feasible = (
         route for route in reachable_pickups
         if any(

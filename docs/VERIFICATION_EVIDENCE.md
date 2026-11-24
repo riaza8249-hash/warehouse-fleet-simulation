@@ -149,3 +149,34 @@ OK
 
 No test failures occurred. V11 evidence here covers seeded fault-phase
 replay within the test process.
+
+## M8 · Deadlock detection and recovery
+
+On Python 3.12.3, `python3 -m unittest discover -s tests -v` exited with
+status 0. The run used `PYTHONDONTWRITEBYTECODE=1`.
+
+```text
+Ran 84 tests in 0.136s
+
+OK
+```
+
+| ID | Scenario and purpose | Input | Expected result | Actual result | Status | Evidence |
+|---|---|---|---|---|---|---|
+| V10 | Filter wait edges and confirm persistent cycles | Primary and alternate refusals, committed moves, energy denials, a simple queue, a disconnected route, and one-tick or nonconsecutive cycles | Retain concrete blockers for waiting robots and confirm only the same sorted membership on adjacent ticks | Primary and alternate blockers both contributed to the expected groups. A committed move removed the mover's dependencies. Single-tick and skipped-tick observations produced no confirmation. | Pass | `DeadlockGraphTests`, `test_simple_queue_and_unreachable_route_never_create_cycles` |
+| V10 | Resolve a swap with a safe refuge and verify progress | Two carrying pickers contest a corridor beside a refuge. An unrelated drone scans concurrently. | Confirm twice-observed cycle, give one picker a normal move to refuge, and count one resolution only after the other picker advances | Detected at tick 3. Picker A yielded on tick 4 while the drone completed its scan. Picker B advanced on tick 5 and the count became 1. Both original parcels completed. | Pass | `test_swap_yield_waits_for_real_progress_and_preserves_work` |
+| V10 | Handle an unresolvable bounded swap, a four-way cycle and an unverified refuge arrival | Seven-tick corridor case, four occupied grid cells, and a refuge arrival followed by no peer advance | Record each persistent cycle once and count zero resolutions without a peer advance | The capped swap retained one unresolved group. The four-way group was detected once. Refuge arrival without progress left the episode unresolved pending normal observation. | Pass | `test_bounded_swap_without_refuge_is_reported_once_and_never_counted`, `test_four_robot_cycle_is_detected_with_stable_membership`, `test_refuge_arrival_without_peer_progress_does_not_clear_unresolved_episode` |
+| V07–V10 | Verify priority, charging reserve and interruption | Unequal priorities and equal-length refuge choices, a low-battery dock traveller, and a seeded fault after a picker has yielded | Resolve ties deterministically, preserve energy and claim constraints, and cancel incompatible recovery without counting it | Lower-priority work yielded and coordinates broke the refuge tie. An unaffordable dock traveller did not yield and kept its claim. A fault cancelled the active yield and left the cargo at the committed refuge. | Pass | `test_lower_priority_yields_first_and_refuge_coordinate_breaks_ties`, `test_charging_travel_uses_affordable_victim_and_keeps_dock_claim`, `test_fault_interrupts_active_yield_without_counting_resolution` |
+| V18 | Verify the pre-variant fleet | Complete regression suite including the baseline picker, forklift and drone | All prior checks pass and both parcels and the scan complete | All 73 prior tests passed, including the baseline three-robot work trace. | Pass | `test_baseline_fleet_delivers_and_scans_with_deterministic_results` and complete M1–M7 regression suite |
+
+The first focused run failed three assertions because an empty refuge could
+occupy a peer's destination or sole route to its dock. Refuge selection now
+requires a feasible onward route for the yielder and a route around the
+refuge for each same-layer peer. Checking only the initially contested
+cells would be cheaper but could replace the original obstruction with a
+new one. The swap, charging and interruption tests passed after the fix.
+
+A subsequent full run failed the unverified-arrival test because its
+configured robot had no dock for the reserve check. The fixture now
+provides a reachable dock and asserts that the movement grant was approved
+before checking the unresolved episode. The final full run passed.
