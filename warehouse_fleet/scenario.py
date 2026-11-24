@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
+from .domain.grid import CellKind, Warehouse
+
 Coordinate = tuple[int, int]
 RobotType = Literal["picker", "heavy_forklift", "drone_scanner"]
 LoadSize = Literal["small", "large"]
@@ -42,6 +44,10 @@ class Scenario:
     robots: tuple[RobotSpec, ...]
     orders: tuple[ParcelSpec | ScanSpec, ...]
     max_ticks: int
+
+    def to_warehouse(self) -> Warehouse:
+        """Construct the terrain domain model from the validated grid."""
+        return Warehouse(tuple(tuple(CellKind(cell) for cell in row) for row in self.grid))
 
 
 def _fields(value: object, path: str, *required: str) -> dict[str, object]:

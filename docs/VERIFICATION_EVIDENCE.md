@@ -20,3 +20,22 @@ OK
 | V02 | Reject violations of the M1 schema | Missing fields, malformed grids, invalid coordinates and tick limits, duplicate IDs, unsupported record fields and wrong types | Field-specific validation errors | All rejection assertions passed, including Boolean coordinates and tick limits | Pass | Remaining cases in `tests/test_scenario.py` |
 
 No test failures occurred. This evidence covers the M1 portion of V02.
+
+## M2 · Grid, positions and robot abstraction
+
+On Python 3.12.3, `python3 -m unittest discover -s tests -v` exited
+with status 0. The run used `PYTHONDONTWRITEBYTECODE=1`.
+
+```text
+Ran 21 tests in 0.037s
+
+OK
+```
+
+| ID | Scenario and purpose | Input | Expected result | Actual result | Status | Evidence |
+|---|---|---|---|---|---|---|
+| V03 | Check coordinate and terrain rules | Equal and invalid coordinates, all terrain kinds, malformed grids, corner and interior queries | Value equality and hashing, rejected invalid data, and fixed orthogonal neighbour order | All assertions passed | Pass | `GridTests` |
+| V14 | Check encapsulation and transitions | Attempts to mutate values, source rows and the terrain mapping, plus accepted and rejected robot operations | Immutable values, independent terrain, read-only public robot state and consistent pose and battery | All assertions passed | Pass | `GridTests`, `RobotTests` |
+| V02 | Preserve M1 loader behaviour and construct a warehouse | Existing M1 fixtures and baseline scenario conversion | Existing validation passes and conversion supplies typed terrain | All 10 M1 tests and the conversion test passed | Pass | `ScenarioTests`, `test_loaded_scenario_constructs_warehouse` |
+
+No test failures occurred.
