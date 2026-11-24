@@ -7,7 +7,7 @@ from typing import Literal, cast
 
 from .domain.grid import CellKind, Location, Position, Warehouse
 from .domain.orders import Order, OrderKind, validate_endpoint
-from .domain.robots import DroneScanner, HeavyForklift, PickerRobot, Robot
+from .domain.robots import DroneScanner, EnergySettings, HeavyForklift, PickerRobot, Robot
 
 Coordinate = tuple[int, int]
 RobotType = Literal["picker", "heavy_forklift", "drone_scanner"]
@@ -29,6 +29,7 @@ class RobotSpec:
     id: str
     type: RobotType
     start: Coordinate
+    energy: EnergySettings | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,26 +67,49 @@ class Scenario:
             for spec in self.orders
         )
 
-    def to_fleet(self, *, capacity: int, battery: int) -> tuple[Robot, ...]:
-        """Construct the baseline robots with caller-supplied battery values."""
+    def to_fleet(
+        self, *, capacity: int | None = None, battery: int | None = None
+    ) -> tuple[Robot, ...]:
+        """Construct configured robots, with explicit M5 fixture values as a fallback."""
         fleet: list[Robot] = []
         for spec in self.robots:
             robot_class = _ROBOT_CLASSES[spec.type]
             position = Position(Location(*spec.start), robot_class.START_LAYER)
-            fleet.append(robot_class(spec.id, position, capacity=capacity, battery=battery))
+            if spec.energy is not None:
+                fleet.append(robot_class(spec.id, position, energy=spec.energy))
+            elif capacity is not None and battery is not None:
+                fleet.append(robot_class(spec.id, position, capacity=capacity, battery=battery))
+            else:
+                raise ScenarioError(f"robot {spec.id!r} requires energy settings")
         return tuple(fleet)
 
 
-def _fields(value: object, path: str, *required: str) -> dict[str, object]:
+def _fields(
+    value: object, path: str, *required: str, optional: tuple[str, ...] = ()
+) -> dict[str, object]:
     if not isinstance(value, dict):
         raise ScenarioError(f"{path}: expected an object")
     for field in required:
         if field not in value:
             raise ScenarioError(f"{path}.{field}: required field is missing")
     for field in value:
-        if field not in required:
+        if field not in required and field not in optional:
             raise ScenarioError(f"{path}.{field}: unknown field")
     return value
+
+
+def _energy_settings(value: object, path: str) -> EnergySettings:
+    fields = _fields(value, path, "capacity", "starting_energy", "move_cost", "low_threshold",
+                     "charge_rate")
+    integers: dict[str, int] = {}
+    for key, item in fields.items():
+        if type(item) is not int:
+            raise ScenarioError(f"{path}.{key}: expected an integer")
+        integers[key] = item
+    try:
+        return EnergySettings(**integers)
+    except ValueError as error:
+        raise ScenarioError(f"{path}.{error}") from error
 
 
 def _array(value: object, path: str) -> list[object]:
@@ -175,13 +199,14 @@ def _parse(value: object) -> Scenario:
     robot_ids: set[str] = set()
     for index, record in enumerate(robot_records):
         path = f"$.robots[{index}]"
-        robot = _fields(record, path, "id", "type", "start")
+        robot = _fields(record, path, "id", "type", "start", optional=("energy",))
         robot_id = _unique_id(robot["id"], f"{path}.id", robot_ids)
         robot_type = robot["type"]
         if not isinstance(robot_type, str) or robot_type not in _ROBOT_CLASSES:
             raise ScenarioError(f"{path}.type: expected picker, heavy_forklift or drone_scanner")
         start = _coordinate(robot["start"], f"{path}.start", rows, columns)
-        robots.append(RobotSpec(robot_id, cast(RobotType, robot_type), start))
+        energy = _energy_settings(robot["energy"], f"{path}.energy") if "energy" in robot else None
+        robots.append(RobotSpec(robot_id, cast(RobotType, robot_type), start, energy))
 
     orders: list[ParcelSpec | ScanSpec] = []
     order_ids: set[str] = set()

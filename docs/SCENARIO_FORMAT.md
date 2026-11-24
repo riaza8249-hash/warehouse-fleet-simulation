@@ -4,7 +4,7 @@ Pass a UTF-8 JSON file path to `warehouse_fleet.scenario.load_scenario`.
 The loader returns immutable scenario data and raises `ScenarioError`
 with the file path and relevant field or JSON location when available.
 Object keys are case-sensitive and duplicate or unknown keys are rejected.
-Every listed field is required and has no default.
+Fields are required unless marked optional. Fields have no implicit defaults.
 
 | Object | Field | Type and allowed values |
 |---|---|---|
@@ -15,6 +15,12 @@ Every listed field is required and has no default.
 | Robot | `id` | Nonblank string unique among robots |
 | Robot | `type` | `picker`, `heavy_forklift`, or `drone_scanner` |
 | Robot | `start` | Coordinate |
+| Robot | `energy` | Energy settings object. Optional for loading older fixtures and required to construct a charging-capable fleet. |
+| Energy settings | `capacity` | Positive integer |
+| Energy settings | `starting_energy` | Integer from zero through `capacity` |
+| Energy settings | `move_cost` | Positive integer per committed move |
+| Energy settings | `low_threshold` | Integer from zero through `capacity`. Energy strictly below this value triggers charging. |
+| Energy settings | `charge_rate` | Positive integer per charging tick, capped at `capacity` |
 | Parcel or scan | `id` | Nonblank string unique across both order kinds |
 | Parcel | `kind` | `parcel` |
 | Parcel | `source` | Coordinate |
@@ -43,5 +49,9 @@ Other scan targets are serviced at the target coordinate. The loader
 rejects endpoints with no legal service cell. Dispatch checks whether an
 available robot has a valid route through the required service positions.
 
-Energy fields arrive in M6, fault fields in M7, and the personalised robot
-discriminator in M9.
+The baseline fixture uses the example settings in A03. Each robot can
+supply its own settings. For older fixtures, callers can explicitly pass
+`capacity` and `battery` to `Scenario.to_fleet` for robots whose records omit
+`energy`. Those robots retain the earlier movement behaviour without
+charging. Fault fields arrive in M7 and the personalised robot discriminator
+in M9.

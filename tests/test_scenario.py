@@ -67,6 +67,8 @@ class ScenarioTests(unittest.TestCase):
             (self.data["orders"][2], "$.orders[2]"),
         ):
             for key in tuple(record):
+                if key == "energy":
+                    continue
                 with self.subTest(path=path, key=key):
                     value = record.pop(key)
                     self.assert_invalid(f"{path}.{key}: required")
@@ -176,6 +178,39 @@ class ScenarioTests(unittest.TestCase):
         self.data["grid"][2][3] = "dock"
         self.data["orders"][2]["target"] = [1, 3]
         self.assert_invalid("$.orders[2].target: scan endpoint")
+
+    def test_energy_is_configured_per_robot_with_no_implicit_defaults(self):
+        settings = self.data["robots"][0]["energy"]
+        settings.update(starting_energy=4, move_cost=2)
+        scenario = self.load()
+        picker, forklift, _ = scenario.to_fleet()
+        self.assertEqual((picker.battery, picker.energy.move_cost, forklift.battery), (4, 2, 20))
+        del self.data["robots"][0]["energy"]
+        legacy = self.load()
+        with self.assertRaisesRegex(ScenarioError, "P1.*requires energy settings"):
+            legacy.to_fleet()
+        fallback, _, _ = legacy.to_fleet(capacity=20, battery=20)
+        self.assertIsNone(fallback.energy)
+
+    def test_invalid_energy_fields_identify_robot_and_setting(self):
+        energy = self.data["robots"][0]["energy"]
+        for field in energy:
+            with self.subTest(field=field):
+                value = energy[field]
+                energy[field] = True
+                self.assert_invalid(f"$.robots[0].energy.{field}: expected an integer")
+                energy[field] = value
+        for field, invalid in (
+            ("capacity", 0), ("starting_energy", 21), ("move_cost", 0),
+            ("low_threshold", -1), ("low_threshold", 21), ("charge_rate", 0),
+        ):
+            with self.subTest(field=field, invalid=invalid):
+                value = energy[field]
+                energy[field] = invalid
+                self.assert_invalid(f"$.robots[0].energy.{field} must be")
+                energy[field] = value
+        del energy["charge_rate"]
+        self.assert_invalid("$.robots[0].energy.charge_rate: required")
 
     def test_wrong_container_types(self):
         for key, value, field in (

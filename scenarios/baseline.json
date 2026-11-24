@@ -5,9 +5,12 @@
     ["blocked", "floor", "floor", "shelf"]
   ],
   "robots": [
-    {"id": "P1", "type": "picker", "start": [0, 1]},
-    {"id": "F1", "type": "heavy_forklift", "start": [2, 1]},
-    {"id": "D1", "type": "drone_scanner", "start": [0, 0]}
+    {"id": "P1", "type": "picker", "start": [0, 1],
+     "energy": {"capacity": 20, "starting_energy": 20, "move_cost": 1, "low_threshold": 5, "charge_rate": 4}},
+    {"id": "F1", "type": "heavy_forklift", "start": [2, 1],
+     "energy": {"capacity": 20, "starting_energy": 20, "move_cost": 1, "low_threshold": 5, "charge_rate": 4}},
+    {"id": "D1", "type": "drone_scanner", "start": [0, 0],
+     "energy": {"capacity": 20, "starting_energy": 20, "move_cost": 1, "low_threshold": 5, "charge_rate": 4}}
   ],
   "orders": [
     {"id": "O1", "kind": "parcel", "source": [0, 0], "destination": [0, 3], "load": "small"},

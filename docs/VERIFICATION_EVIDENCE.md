@@ -105,3 +105,25 @@ OK
 
 No test failures occurred. The V08 evidence covers order ownership and
 custody during explicit release and reassignment.
+
+## M6 · Battery and charging
+
+On Python 3.12.3, `python3 -m unittest discover -s tests -v` exited with
+status 0. The run used `PYTHONDONTWRITEBYTECODE=1`.
+
+```text
+Ran 63 tests in 0.120s
+
+OK
+```
+
+| ID | Scenario and purpose | Input | Expected result | Actual result | Status | Evidence |
+|---|---|---|---|---|---|---|
+| V02, V07 | Validate per-robot energy settings | Baseline settings, a different starting level and move cost, omitted settings, Booleans and out-of-range values | Use per-robot values, require explicit settings for charging, and identify invalid fields | All settings and fallback assertions passed. All invalid fields produced the expected diagnostics. | Pass | `test_energy_is_configured_per_robot_with_no_implicit_defaults`, `test_invalid_energy_fields_identify_robot_and_setting` |
+| V07, V09 | Verify debit and work reserve | Two-unit move cost, blocked and unauthorised requests, threshold equality, and work detours with and without reserve | Debit once after commit, allow threshold equality, and interrupt before an unsafe move | The two-unit move changed energy from 20 to 18 after commit. Rejected moves did not change energy. A delivery at energy 5 completed and the unsafe detour left energy at 7. | Pass | `test_configured_cost_is_debited_once_and_never_for_denied_move`, `test_threshold_equality_allows_final_delivery`, `test_unsafe_work_detour_interrupts_before_moving` |
+| V07 | Check preventive dispatch and cargo release | Undercharged work with and without a feasible full-charge route, then a detour crossing the threshold at the destination | Charge preventively only for feasible work, release before delivery service, and preserve custody for redispatch | Full-charge feasibility caused a preventive charging transition. The final detour step left energy 4 and dropped the parcel. After charging, a fresh assignment completed that parcel once. | Pass | `test_dispatch_preventively_charges_only_if_full_battery_can_make_work_safe`, `test_detour_crossing_threshold_releases_before_final_service` |
+| V07, V09 | Select and retain exclusive reachable claims | Terrain restrictions, equal and unequal dock distances, occupied docks, cross-layer competition, and unaffordable travel | Choose the shortest affordable free route with coordinate tie-breaking, retain exclusive claims while waiting, and refuse unsafe or unclaimed travel | Expected docks were selected, only one layer claimed the contested dock, and the claim persisted across two waits. Unaffordable and unclaimed travel left energy unchanged. | Pass | `test_dock_selection_uses_terrain_distance_coordinate_and_occupancy`, `test_cross_layer_claim_is_exclusive_and_persists_across_waits`, `test_insufficient_dock_energy_and_unclaimed_travel` |
+| V07, V09 | Verify dock detours and charging availability | Direct travel blocked with 3 or 4 energy, plus robots starting on a dock | Follow an affordable detour, release an unaffordable claim, charge at the configured rate up to capacity, and wait until the next tick for dispatch | The four-step detour arrived with 0 energy and charged on the next tick. The three-energy trip released its claim without moving. Robots charged up to 20 and released their claims. | Pass | `test_dock_travel_accepts_safe_detour_and_releases_unaffordable_detour`, `test_charging_at_initial_dock_and_available_on_following_tick`, `test_drone_charges_on_shared_dock_and_caps_at_capacity` |
+| V02–V06, V08, V09, V14 | Preserve earlier milestone behaviour | Complete M1–M5 regression suite | All prior tests pass with the configured baseline | All 50 prior tests passed | Pass | Existing scenario, domain, robot, navigation, movement and order-work tests |
+
+No test failures occurred.

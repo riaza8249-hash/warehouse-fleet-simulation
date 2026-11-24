@@ -1,10 +1,32 @@
 """Shared robot state and capability contract."""
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from enum import Enum
 from typing import ClassVar, Literal
 
 from .grid import CellKind, Layer, Location, Position, Warehouse
+
+
+@dataclass(frozen=True, slots=True)
+class EnergySettings:
+    capacity: int
+    starting_energy: int
+    move_cost: int
+    low_threshold: int
+    charge_rate: int
+
+    def __post_init__(self) -> None:
+        if type(self.capacity) is not int or self.capacity <= 0:
+            raise ValueError("capacity must be a positive integer")
+        if type(self.starting_energy) is not int or not 0 <= self.starting_energy <= self.capacity:
+            raise ValueError("starting_energy must be an integer between zero and capacity")
+        if type(self.move_cost) is not int or self.move_cost <= 0:
+            raise ValueError("move_cost must be a positive integer")
+        if type(self.low_threshold) is not int or not 0 <= self.low_threshold <= self.capacity:
+            raise ValueError("low_threshold must be an integer between zero and capacity")
+        if type(self.charge_rate) is not int or self.charge_rate <= 0:
+            raise ValueError("charge_rate must be a positive integer")
 
 
 class RobotState(Enum):
@@ -31,13 +53,22 @@ class Robot(ABC):
 
     START_LAYER: ClassVar[Layer | None] = None
 
-    def __init__(self, robot_id: str, position: Position, *, capacity: int, battery: int) -> None:
+    def __init__(
+        self, robot_id: str, position: Position, *,
+        capacity: int | None = None, battery: int | None = None, energy: EnergySettings | None = None,
+    ) -> None:
         if not isinstance(robot_id, str) or not robot_id.strip():
             raise ValueError("robot ID must be a nonblank string")
         if not isinstance(position, Position):
             raise TypeError("position must be a Position")
         if self.START_LAYER is not None and position.layer is not self.START_LAYER:
             raise ValueError(f"{type(self).__name__} requires the {self.START_LAYER.value} layer")
+        if energy is not None:
+            if not isinstance(energy, EnergySettings):
+                raise TypeError("energy must be EnergySettings")
+            if capacity is not None or battery is not None:
+                raise ValueError("energy already specifies capacity and starting battery")
+            capacity, battery = energy.capacity, energy.starting_energy
         if type(capacity) is not int or capacity <= 0:
             raise ValueError("capacity must be a positive integer")
         if type(battery) is not int or not 0 <= battery <= capacity:
@@ -46,7 +77,8 @@ class Robot(ABC):
         self._position = position
         self._capacity = capacity
         self._battery = battery
-        self._state = RobotState.IDLE
+        self._energy = energy
+        self._state = RobotState.NEEDS_DOCK if self.is_low else RobotState.IDLE
 
     @property
     def id(self) -> str:
@@ -67,6 +99,18 @@ class Robot(ABC):
     @property
     def battery(self) -> int:
         return self._battery
+
+    @property
+    def capacity(self) -> int:
+        return self._capacity
+
+    @property
+    def energy(self) -> EnergySettings | None:
+        return self._energy
+
+    @property
+    def is_low(self) -> bool:
+        return self.energy is not None and self.battery < self.energy.low_threshold
 
     @property
     def state(self) -> RobotState:
@@ -108,6 +152,8 @@ class Robot(ABC):
             raise ValueError("move target must be one orthogonal step away")
         if type(energy_cost) is not int or not 0 < energy_cost <= self.battery:
             raise ValueError("move cost must be a positive integer within available battery")
+        if self.energy is not None and energy_cost != self.energy.move_cost:
+            raise ValueError("move cost must match the robot's energy settings")
 
     def commit_move(self, target: Location, *, energy_cost: int) -> None:
         """Apply an already authorised step and its energy debit."""

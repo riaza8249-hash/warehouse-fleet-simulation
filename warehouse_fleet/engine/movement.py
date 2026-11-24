@@ -4,7 +4,12 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from ..domain.grid import CellKind, Layer, Location, Position, Warehouse
-from ..domain.robots import Robot, can_enter
+from ..domain.robots import Robot, RobotState, can_enter
+from .charging import ChargingManager
+from .navigation import iterative_route
+
+INSUFFICIENT_RESERVE = "step would leave insufficient energy to reach a dock"
+UNSAFE_DOCK_ROUTE = "step cannot reach the claimed dock with remaining energy"
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,8 +48,9 @@ class MoveDecision:
 class MovementCoordinator:
     """Reserve and commit moves with at most one retry round per tick."""
 
-    def __init__(self, warehouse: Warehouse) -> None:
+    def __init__(self, warehouse: Warehouse, *, charging: ChargingManager | None = None) -> None:
         self._warehouse = warehouse
+        self._charging = ChargingManager(warehouse) if charging is None else charging
         self._last_tick = -1
         self._active = False
         self._round = 0
@@ -79,14 +85,7 @@ class MovementCoordinator:
             fleet[robot.id] = robot
             occupancy[robot.position] = robot.id
 
-        claims = {} if dock_claims is None else dict(dock_claims)
-        claimants: set[str] = set()
-        for dock, claimant in claims.items():
-            if self._warehouse.cells.get(dock) is not CellKind.DOCK or claimant not in fleet:
-                raise ValueError("dock claims must identify a warehouse dock and a fleet robot")
-            if claimant in claimants:
-                raise ValueError(f"robot {claimant!r} has more than one dock claim")
-            claimants.add(claimant)
+        claims = {} if dock_claims is None else self._validate_claims(dock_claims, fleet)
         self._robots = fleet
         self._starts = {robot_id: robot.position for robot_id, robot in fleet.items()}
         self._occupancy = occupancy
@@ -95,7 +94,22 @@ class MovementCoordinator:
         self._last_tick = tick
         self._active = True
 
-    def request(self, intents: Iterable[MoveIntent]) -> tuple[MoveDecision, ...]:
+    def _validate_claims(
+        self, dock_claims: Mapping[Location, str], fleet: Mapping[str, Robot]
+    ) -> dict[Location, str]:
+        claims = dict(dock_claims)
+        claimants: set[str] = set()
+        for dock, claimant in claims.items():
+            if self._warehouse.cells.get(dock) is not CellKind.DOCK or claimant not in fleet:
+                raise ValueError("dock claims must identify a warehouse dock and a fleet robot")
+            if claimant in claimants:
+                raise ValueError(f"robot {claimant!r} has more than one dock claim")
+            claimants.add(claimant)
+        return claims
+
+    def request(
+        self, intents: Iterable[MoveIntent], *, dock_claims: Mapping[Location, str] | None = None
+    ) -> tuple[MoveDecision, ...]:
         """Arbitrate primary requests, then optionally submit refused robots' alternatives.
 
         Lower priority values go first. Robot ID breaks ties within each round.
@@ -106,6 +120,8 @@ class MovementCoordinator:
         if len({intent.robot_id for intent in ordered}) != len(ordered):
             raise ValueError("submit at most one intent per robot per round")
         if self._round == 1:
+            if dock_claims is not None:
+                raise ValueError("dock claims can only be supplied before primary arbitration")
             for intent in ordered:
                 earlier = self._refused.get(intent.robot_id)
                 if (earlier is None or intent.source != earlier.source
@@ -113,6 +129,8 @@ class MovementCoordinator:
                         or intent.priority != earlier.priority or intent.energy_cost != earlier.energy_cost):
                     raise ValueError("alternates must change only the target of a refused request")
 
+        if dock_claims is not None:
+            self._claims = self._validate_claims(dock_claims, self._robots)
         decisions = tuple(self._decide(intent) for intent in ordered)
         self._refused = {
             decision.intent.robot_id: decision.intent for decision in decisions if not decision.approved
@@ -130,6 +148,10 @@ class MovementCoordinator:
         try:
             robot.validate_move(intent.target, energy_cost=intent.energy_cost)
         except (TypeError, ValueError) as error:
+            if (robot.energy is not None and intent.energy_cost == robot.energy.move_cost
+                    and intent.energy_cost > robot.battery):
+                reason = UNSAFE_DOCK_ROUTE if robot.state is RobotState.TO_CHARGE else INSUFFICIENT_RESERVE
+                return MoveDecision(intent, reason)
             return MoveDecision(intent, str(error))
         target = Position(intent.target, intent.layer)
         kind = self._warehouse.cells.get(intent.target)
@@ -137,6 +159,18 @@ class MovementCoordinator:
             return MoveDecision(intent, "destination terrain is inaccessible")
         if kind is CellKind.DOCK and self._claims.get(intent.target) != robot.id:
             return MoveDecision(intent, "dock claim required", self._claims.get(intent.target))
+
+        if robot.energy is not None:
+            remaining = robot.battery - intent.energy_cost
+            if robot.state is RobotState.TO_CHARGE:
+                dock = next((cell for cell, owner in self._claims.items() if owner == robot.id), None)
+                if dock is None:
+                    return MoveDecision(intent, "dock claim required for charging travel")
+                route = iterative_route(self._warehouse, robot, intent.target, dock)
+                if route is None or (len(route) - 1) * intent.energy_cost > remaining:
+                    return MoveDecision(intent, UNSAFE_DOCK_ROUTE)
+            elif not self._charging.can_escape(robot, intent.target, remaining):
+                return MoveDecision(intent, INSUFFICIENT_RESERVE)
 
         positions = (target,)
         if kind is CellKind.DOCK:
