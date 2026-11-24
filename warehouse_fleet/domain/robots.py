@@ -127,6 +127,7 @@ class Robot(ABC):
         """Return whether the robot supports the work kind and load."""
 
     def dispatch_preference(self) -> int:
+        """Return a tie-break rank, where lower values are preferred."""
         return 0
 
     def transition(self, state: RobotState) -> None:
@@ -180,6 +181,13 @@ class PickerRobot(Robot):
         self, kind: Literal["parcel", "scan"], load: Literal["small", "large"] | None
     ) -> bool:
         return kind == "parcel" and load == "small"
+
+
+class PriorityPickerRobot(PickerRobot):
+    """A picker with priority over standard pickers at equal route distance."""
+
+    def dispatch_preference(self) -> int:
+        return -1
 
 
 class HeavyForklift(Robot):

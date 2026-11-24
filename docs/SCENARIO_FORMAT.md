@@ -16,7 +16,7 @@ Fields are required unless marked optional. Fields have no implicit defaults.
 | Fault settings | `probability` | Number from zero through one inclusive |
 | Fault settings | `repair_duration` | Positive integer in ticks |
 | Robot | `id` | Nonblank string unique among robots |
-| Robot | `type` | `picker`, `heavy_forklift`, or `drone_scanner` |
+| Robot | `type` | `picker`, `heavy_forklift`, `drone_scanner`, or `priority_picker` |
 | Robot | `start` | Coordinate |
 | Robot | `energy` | Energy settings object. Optional for loading older fixtures and required to construct a charging-capable fleet. |
 | Energy settings | `capacity` | Positive integer |
@@ -39,7 +39,7 @@ and preserved as supplied.
 
 See [baseline.json](../scenarios/baseline.json) for an example.
 
-Starting positions must match the robot's terrain and layer. A picker can
+Starting positions must match the robot's terrain and layer. Either picker type can
 start on floor, narrow aisle, or dock cells. A heavy forklift can start on
 floor or dock cells. A drone scanner can start over any terrain. Robots on
 the same layer must start in distinct cells. A dock can have only one
@@ -56,7 +56,11 @@ The baseline fixture uses the example settings in A03. Each robot can
 supply its own settings. For older fixtures, callers can explicitly pass
 `capacity` and `battery` to `Scenario.to_fleet` for robots whose records omit
 `energy`. Those robots retain the earlier movement behaviour without
-charging. The personalised robot discriminator arrives in M9.
+charging. A `priority_picker` uses the standard picker energy fields,
+ground terrain rules, and small-parcel eligibility. Dispatch compares
+shortest feasible route distance first, followed by picker preference
+and stable robot ID. A priority picker wins an equal-distance tie against
+a standard picker.
 
 To enable the configured fault phase, pass `faults=scenario.faults` and an
 explicit integer `seed` when constructing `OrderWork`. The baseline fixture

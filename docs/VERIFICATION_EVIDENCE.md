@@ -180,3 +180,43 @@ A subsequent full run failed the unverified-arrival test because its
 configured robot had no dock for the reserve check. The fixture now
 provides a reachable dock and asserts that the movement grant was approved
 before checking the unresolved episode. The final full run passed.
+
+## M9 · Requirements check before implementation
+
+At the initial review, A01 was open. The working tree and available Git
+history contained no assignment brief or allocated personalised profile.
+
+The pre-variant checkpoint `c73f855` was verified on Python 3.12.3 using
+`python3 -m unittest discover -s tests -v` with
+`PYTHONDONTWRITEBYTECODE=1`. All 84 existing tests passed in 0.146 seconds.
+
+## M9 · Approved fourth robot
+
+The assignment requires a fourth type. The approved project design for
+F04/F05/N06 uses `PriorityPickerRobot`, a `PickerRobot` subclass that
+inherits ground movement, narrow-aisle access, small-parcel eligibility
+and standard picker energy settings. It overrides only the preference
+value. Reusing the picker class avoids duplicating its restrictions and
+means any shared picker capability changes flow to both types.
+
+Compared with checkpoint `c73f855`, production changes are limited to
+`domain/robots.py` and `scenario.py`. The former adds the subtype and
+documents `Robot.dispatch_preference`. The latter registers the
+`priority_picker` type for existing validation and construction.
+The shared dispatcher already sorts by feasible route length, preference,
+then stable robot ID. The UML records the subtype relationship.
+
+On Python 3.12.3, `python3 -m unittest discover -s tests -v` passed all 92
+tests in 0.143 seconds with `PYTHONDONTWRITEBYTECODE=1`.
+`git diff --check` passed.
+
+| ID | Scenario and purpose | Input | Expected result | Actual result | Status | Evidence |
+|---|---|---|---|---|---|---|
+| V04 | Validate priority-picker capabilities | Ground and air poses, valid and invalid IDs, work kinds and terrain, and a narrow-aisle step | Apply standard picker construction, eligibility, and movement costs | Air and blank ID rejected, only small parcels accepted, and narrow-aisle movement debited one energy unit | Pass | `PriorityPickerTests` construction, capabilities and coordinator cases |
+| V05 | Verify dispatch ranking and eligibility | Equal and unequal routes, equal preference, unusable load, insufficient energy and busy state | Select by feasible route length, preference, then stable robot ID | All ranking and exclusion assertions passed, including reversed input order for equal distances or preferences | Pass | `PriorityPickerTests` dispatch cases |
+| V04, V18 | Verify scenario construction and all four types together | Blocked start and narrow-aisle start in a temporary four-type scenario | Reject blocked start, then complete all scheduled work | Blocked start rejected. Three parcels and one scan completed with their expected assignees. All 84 pre-variant tests also passed. | Pass | `test_scenario_start_validation_and_four_type_regression` and full regression suite |
+
+The first focused run left the standard picker's parcel in progress because
+the priority picker finished on the same destination and occupied it. The
+fixture now gives the priority picker a distinct destination. The focused
+and full runs passed with the existing occupancy rules.

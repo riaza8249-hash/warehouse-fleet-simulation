@@ -81,7 +81,7 @@ class Order {
 Robot <|-- PickerRobot
 Robot <|-- HeavyForklift
 Robot <|-- DroneScanner
-Robot <|-- PersonalisedRobot
+PickerRobot <|-- PriorityPickerRobot
 Simulation "1" *-- "1..*" Robot
 Simulation "1" *-- "1" Warehouse
 Warehouse "1" *-- "1..*" Location
@@ -103,7 +103,7 @@ DeadlockResolver ..> Navigation
 DeadlockResolver ..> MovementCoordinator
 ```
 
-**Class compartments for the full UML.** Plus denotes public, minus internal and underlined members in the final figure denote class scope. The diagram uses composition for run-owned parts and association for references. Show assignment by ID, with a logical association to the assigned robot. Position multiplicity spans layers and is constrained to one robot per layer and cell. Navigation is a module dependency, marked «module» in the final drawing. Review the variant's inheritance arrow after its capability profile is confirmed.
+**Class compartments for the full UML.** Plus denotes public, minus internal and underlined members in the final figure denote class scope. The diagram uses composition for run-owned parts and association for references. Show assignment by ID, with a logical association to the assigned robot. Position multiplicity spans layers and is constrained to one robot per layer and cell. Navigation is a module dependency, marked «module» in the final drawing. The approved M9 variant inherits from PickerRobot.
 
 | Element | Attributes and responsibilities / operations |
 |---|---|
@@ -111,7 +111,7 @@ DeadlockResolver ..> MovementCoordinator
 | Warehouse | −cells as a read-only mapping of Location to CellKind, +rows, +columns, +kind_at, +neighbours. Validates coordinates and supplies stable neighbour order |
 | Robot «abstract» | +id and read-only +location, +layer, +battery, +state. Internal state changes via validated operations +commit_move, +transition, +accept_charge. Abstract +can_enter and +can_service. +dispatch_preference defaults to neutral. Show actual constant capabilities as class members when confirmed |
 | PickerRobot, HeavyForklift, DroneScanner | Override eligibility and traversal for small packages, heavy handling with narrow-aisle exclusion, and scanning on the air layer respectively. Shared move and energy accounting remains in Robot |
-| PersonalisedRobot | Supplies approved capability and movement constraints and +dispatch_preference. May inherit a matching concrete type where substitutability holds |
+| PriorityPickerRobot | Inherits picker capabilities, movement constraints and energy configuration. Overrides +dispatch_preference for equal-distance dispatch |
 | Order | Immutable +id, +kind, +source, +destination where applicable, +load size where applicable |
 | OrderRecord | −status, −assignee_id, −cargo_location, −first_queue_tick, −completion_tick. Internal lifecycle changes via OrderQueue. Public snapshots are immutable |
 | OrderQueue | −pending IDs and −records. +pending_snapshot, +assign, +pickup, +release, +complete. Enforces legal lifecycle transitions and queue uniqueness |

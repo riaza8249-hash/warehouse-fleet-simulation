@@ -7,17 +7,20 @@ from typing import Literal, cast
 
 from .domain.grid import CellKind, Location, Position, Warehouse
 from .domain.orders import Order, OrderKind, validate_endpoint
-from .domain.robots import DroneScanner, EnergySettings, HeavyForklift, PickerRobot, Robot
+from .domain.robots import (
+    DroneScanner, EnergySettings, HeavyForklift, PickerRobot, PriorityPickerRobot, Robot,
+)
 from .engine.faults import FaultSettings
 
 Coordinate = tuple[int, int]
-RobotType = Literal["picker", "heavy_forklift", "drone_scanner"]
+RobotType = Literal["picker", "heavy_forklift", "drone_scanner", "priority_picker"]
 LoadSize = Literal["small", "large"]
 TERRAIN = ("floor", "shelf", "dock", "narrow_aisle", "blocked")
 _ROBOT_CLASSES = {
     "picker": PickerRobot,
     "heavy_forklift": HeavyForklift,
     "drone_scanner": DroneScanner,
+    "priority_picker": PriorityPickerRobot,
 }
 
 
@@ -221,7 +224,7 @@ def _parse(value: object) -> Scenario:
         robot_id = _unique_id(robot["id"], f"{path}.id", robot_ids)
         robot_type = robot["type"]
         if not isinstance(robot_type, str) or robot_type not in _ROBOT_CLASSES:
-            raise ScenarioError(f"{path}.type: expected picker, heavy_forklift or drone_scanner")
+            raise ScenarioError(f"{path}.type: expected one of {', '.join(_ROBOT_CLASSES)}")
         start = _coordinate(robot["start"], f"{path}.start", rows, columns)
         energy = _energy_settings(robot["energy"], f"{path}.energy") if "energy" in robot else None
         robots.append(RobotSpec(robot_id, cast(RobotType, robot_type), start, energy))
