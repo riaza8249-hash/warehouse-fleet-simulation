@@ -3,26 +3,14 @@
 from collections import deque
 from collections.abc import Set
 
-from ..domain.grid import CellKind, Location, Warehouse
-from ..domain.robots import Robot
+from ..domain.grid import Location, Warehouse
+from ..domain.robots import Robot, can_enter
 
 Route = tuple[Location, ...]
 
 
 class RouteRecursionLimit(RuntimeError):
     """Recursive BFS exhausted the available Python call stack."""
-
-
-def can_enter(
-    warehouse: Warehouse, robot: Robot, location: Location, *, dock_goal: Location | None
-) -> bool:
-    """Check static entry eligibility with an optional permitted dock endpoint."""
-    kind = warehouse.cells.get(location)
-    return (
-        kind is not None
-        and robot.can_enter(kind)
-        and (kind is not CellKind.DOCK or location == dock_goal)
-    )
 
 
 class _BreadthFirstSearch:

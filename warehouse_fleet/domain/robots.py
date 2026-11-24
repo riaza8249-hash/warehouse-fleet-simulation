@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from enum import Enum
 from typing import ClassVar, Literal
 
-from .grid import CellKind, Layer, Location, Position
+from .grid import CellKind, Layer, Location, Position, Warehouse
 
 
 class RobotState(Enum):
@@ -160,3 +160,15 @@ class DroneScanner(Robot):
         self, kind: Literal["parcel", "scan"], load: Literal["small", "large"] | None
     ) -> bool:
         return kind == "scan" and load is None
+
+
+def can_enter(
+    warehouse: Warehouse, robot: Robot, location: Location, *, dock_goal: Location | None
+) -> bool:
+    """Check static entry eligibility with an optional permitted dock endpoint."""
+    kind = warehouse.cells.get(location)
+    return (
+        kind is not None
+        and robot.can_enter(kind)
+        and (kind is not CellKind.DOCK or location == dock_goal)
+    )

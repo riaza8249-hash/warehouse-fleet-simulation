@@ -166,6 +166,17 @@ class ScenarioTests(unittest.TestCase):
                 self.assert_invalid(f"$.robots[2].start: dock already occupied by '{robots[0]['id']}'")
                 robots[0]["start"] = robots[2]["start"] = [0, 1]
 
+    def test_invalid_service_endpoint_identifies_order_field(self):
+        self.data["orders"][0]["destination"] = [2, 0]
+        self.assert_invalid("$.orders[0].destination: parcel endpoint")
+        self.data["orders"][0]["destination"] = [1, 0]
+        self.data["orders"][1]["source"] = [2, 2]
+        self.data["grid"][0][3] = "dock"
+        self.data["grid"][1][2] = "dock"
+        self.data["grid"][2][3] = "dock"
+        self.data["orders"][2]["target"] = [1, 3]
+        self.assert_invalid("$.orders[2].target: scan endpoint")
+
     def test_wrong_container_types(self):
         for key, value, field in (
             ("robots", {}, "$.robots"),

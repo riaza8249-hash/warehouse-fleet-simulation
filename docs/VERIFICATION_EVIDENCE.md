@@ -82,3 +82,26 @@ OK
 An initial module import check failed because `collections.abc` exposes
 `Set` rather than `AbstractSet`. The planner now uses `collections.abc.Set`
 and both planner and coordinator modules loaded successfully in the full suite.
+
+## M5 · Order assignment and delivery
+
+On Python 3.12.3, `python3 -m unittest discover -s tests -v` exited with
+status 0. The run used `PYTHONDONTWRITEBYTECODE=1`.
+
+```text
+Ran 50 tests in 0.075s
+
+OK
+```
+
+| ID | Scenario and purpose | Input | Expected result | Actual result | Status | Evidence |
+|---|---|---|---|---|---|---|
+| V05 | Check FIFO, workload and suitability | A large order before two small orders with a single picker, then a reachability case with a forklift and drone | Skip unsuitable work in place, assign at most one order, and leave work with an unreachable delivery pending | All queue and proposal assertions passed | Pass | `DispatcherTests` |
+| V05 | Rank reachable robots and break ties | A wall makes the geometrically closer robot farther by route. Additional inputs include equal-distance candidates, reversed fleet order, an unavailable robot and a test preference override. | Use shortest legal route, then preference, then stable ID | The three-step candidate won over the six-step candidate. Reversing fleet order preserved the tie result. The override applied only at equal distances. | Pass | `test_closest_means_shortest_route_and_availability`, `test_equal_route_lengths_use_preference_then_stable_id` |
+| V05 | Complete parcel and scan work through coordinated ticks | `scenarios/baseline.json`, with capacity and starting battery of 20 supplied to fleet construction | Two deliveries and one scan complete once with deterministic assignments and moves | The drone completed O3 at tick 2. The picker delivered O1 at tick 3 and the forklift delivered O2 at tick 4. The integration test observed identical traces with reversed fleet input. | Pass | `test_baseline_fleet_delivers_and_scans_with_deterministic_results` and local tick trace |
+| V02, V05 | Validate service positions and per-tick work limits | Blocked parcel and isolated scan endpoints, co-located parcel endpoints, and scan targeting a dock | Reject invalid endpoints, allow adjacent dock service and perform pickup and delivery on separate ticks | Field errors matched. The dock scan and parcel pickup ran at tick 1, and the parcel completed at tick 2. | Pass | `test_invalid_service_endpoint_identifies_order_field`, `test_dock_scan_and_colocated_parcel_endpoints_use_legal_service_positions` |
+| V08 | Check ownership and custody across release and redispatch | Repeat release, stale generation for the same robot, release while carrying, and duplicate completion attempt | Requeue once at tail, preserve assignment identity and cargo position, and complete the original order once | Duplicate and stale operations could not mutate custody. The replacement waited for the dropped cell to clear and delivered the original order at tick 6. | Pass | `OrderQueueTests` |
+| V02–V04, V06, V09, V14 | Preserve earlier milestone behaviour | Complete M1–M4 regression suite | All prior tests pass | All 39 prior tests passed | Pass | Existing scenario, domain, robot, navigation and movement tests |
+
+No test failures occurred. The V08 evidence covers order ownership and
+custody during explicit release and reassignment.

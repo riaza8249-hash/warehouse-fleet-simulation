@@ -1,4 +1,4 @@
-# M1 scenario JSON format
+# Scenario JSON format
 
 Pass a UTF-8 JSON file path to `warehouse_fleet.scenario.load_scenario`.
 The loader returns immutable scenario data and raises `ScenarioError`
@@ -34,6 +34,14 @@ Starting positions must match the robot's terrain and layer. A picker can
 start on floor, narrow aisle, or dock cells. A heavy forklift can start on
 floor or dock cells. A drone scanner can start over any terrain. Robots on
 the same layer must start in distinct cells. A dock can have only one
-starting occupant across both layers. Service feasibility is checked in
-later milestones. Energy fields arrive in M6, fault fields in M7, and the
-personalised robot discriminator in M9.
+starting occupant across both layers.
+
+Parcel endpoints on shelves and docks require an adjacent ground service
+cell. Other parcel endpoints require a serviceable ground cell at the
+specified coordinate. A dock scan requires an adjacent air service cell.
+Other scan targets are serviced at the target coordinate. The loader
+rejects endpoints with no legal service cell. Dispatch checks whether an
+available robot has a valid route through the required service positions.
+
+Energy fields arrive in M6, fault fields in M7, and the personalised robot
+discriminator in M9.

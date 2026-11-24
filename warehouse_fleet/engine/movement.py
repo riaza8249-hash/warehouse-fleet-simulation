@@ -4,8 +4,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from ..domain.grid import CellKind, Layer, Location, Position, Warehouse
-from ..domain.robots import Robot
-from .navigation import can_enter
+from ..domain.robots import Robot, can_enter
 
 
 @dataclass(frozen=True, slots=True)

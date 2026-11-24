@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Literal, cast
 
 from .domain.grid import CellKind, Location, Position, Warehouse
-from .domain.robots import DroneScanner, HeavyForklift, PickerRobot
+from .domain.orders import Order, OrderKind, validate_endpoint
+from .domain.robots import DroneScanner, HeavyForklift, PickerRobot, Robot
 
 Coordinate = tuple[int, int]
 RobotType = Literal["picker", "heavy_forklift", "drone_scanner"]
@@ -54,6 +55,25 @@ class Scenario:
     def to_warehouse(self) -> Warehouse:
         """Construct the terrain domain model from the validated grid."""
         return Warehouse(tuple(tuple(CellKind(cell) for cell in row) for row in self.grid))
+
+    def to_orders(self) -> tuple[Order, ...]:
+        """Construct domain orders in the input FIFO sequence."""
+        return tuple(
+            Order(spec.id, OrderKind.PARCEL, Location(*spec.source),
+                  Location(*spec.destination), spec.load)
+            if isinstance(spec, ParcelSpec)
+            else Order(spec.id, OrderKind.SCAN, Location(*spec.target))
+            for spec in self.orders
+        )
+
+    def to_fleet(self, *, capacity: int, battery: int) -> tuple[Robot, ...]:
+        """Construct the baseline robots with caller-supplied battery values."""
+        fleet: list[Robot] = []
+        for spec in self.robots:
+            robot_class = _ROBOT_CLASSES[spec.type]
+            position = Position(Location(*spec.start), robot_class.START_LAYER)
+            fleet.append(robot_class(spec.id, position, capacity=capacity, battery=battery))
+        return tuple(fleet)
 
 
 def _fields(value: object, path: str, *required: str) -> dict[str, object]:
@@ -118,8 +138,7 @@ def _grid(value: object) -> tuple[tuple[str, ...], ...]:
     return tuple(grid)
 
 
-def _validate_starting_poses(scenario: Scenario) -> None:
-    warehouse = scenario.to_warehouse()
+def _validate_starting_poses(scenario: Scenario, warehouse: Warehouse) -> None:
     occupied: dict[Position, str] = {}
     occupied_docks: dict[Location, str] = {}
     for index, robot in enumerate(scenario.robots):
@@ -190,7 +209,20 @@ def _parse(value: object) -> Scenario:
         else:
             raise ScenarioError(f"{path}.kind: expected parcel or scan")
     scenario = Scenario(grid, tuple(robots), tuple(orders), max_ticks)
-    _validate_starting_poses(scenario)
+    warehouse = scenario.to_warehouse()
+    _validate_starting_poses(scenario, warehouse)
+    for index, order in enumerate(scenario.to_orders()):
+        path = f"$.orders[{index}]"
+        if order.kind is OrderKind.SCAN:
+            endpoints = (("target", order.source),)
+        else:
+            endpoints = (("source", order.source), ("destination", order.destination))
+        for field, endpoint in endpoints:
+            if endpoint is not None:
+                try:
+                    validate_endpoint(warehouse, order.kind, endpoint)
+                except ValueError as error:
+                    raise ScenarioError(f"{path}.{field}: {error}") from error
     return scenario
 
 
