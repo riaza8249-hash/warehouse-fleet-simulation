@@ -62,4 +62,28 @@ Execute the milestones in order. Each has a runnable check or a testable boundar
 
 **Acceptance.** A clean Python 3.11+ run follows README commands. Identical input/seed produces byte-identical logs in separate processes. Compare a different seed and explain the outcome. Cross-check deliveries, faults, resolved deadlocks and per-type mean delivery time by hand. Execute the complete suite and record measured branch coverage with a test-only tool. Record actual recursive/iterative planner findings. Final report combines Tasks 1, 3 and 4 in Word or PDF. Source ZIP contains source, tests, README, scenarios, sample log and required Git history, with at least 15 meaningful commits spread across development. Validate final UML and evidence, references and report formatting, and prepare a 15-minute face-to-face demonstration. V01/V11–V13/V15–V21.
 
+### M10.1 · Simulation lifecycle
+
+Construct `Simulation(scenario, seed=...)` from a validated scenario with
+explicit energy settings for each robot. At tick zero, the fleet is in its
+initial positions and orders are queued in scenario order. `step()` advances
+one tick and `run()` continues from the current tick to termination. Both
+return immutable snapshots. Robot entries are ordered by ID, order records
+by scenario order, pending IDs by FIFO order and dock claims by coordinates.
+
+1. Advance the tick and capture start-of-tick occupancy. Complete due repairs
+   and apply seeded faults in robot-ID order. Release affected work and dock claims.
+2. Apply charging, process energy state and allocate docks. Dispatch eligible
+   robots, with newly charged robots joining dispatch from the next tick.
+3. Plan movement and any deadlock yield. Arbitrate primary and alternate moves
+   against the same occupancy snapshot. Commit approved moves and debit energy.
+4. Process low-energy releases and dock arrivals. Apply pickup, delivery and
+   scan service for eligible robots.
+5. Observe wait dependencies and committed progress. Evaluate termination.
+
+An empty order list stops at tick zero. Completion on the tick cap is reported as
+completion. A run with unfinished orders at the cap retains their custody
+state and any unresolved deadlocks. Calls after termination return the
+terminal snapshot without advancing the clock.
+
 Use meaningful commits from M1 onward, splitting naturally reviewable work. Record changes to the frozen baseline by requirement ID, rationale, alternatives, impact on UML or tests and actual verification. A milestone failure is recorded and corrected before dependent implementation proceeds.

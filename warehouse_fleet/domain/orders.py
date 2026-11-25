@@ -138,6 +138,10 @@ class OrderQueue:
     def record(self, order_id: str) -> OrderRecord:
         return self._records[order_id]
 
+    def records_snapshot(self) -> tuple[OrderRecord, ...]:
+        """Return every order in its original scenario order."""
+        return tuple(self._records.values())
+
     def pending_snapshot(self) -> tuple[OrderRecord, ...]:
         return tuple(self._records[order_id] for order_id in self._pending)
 

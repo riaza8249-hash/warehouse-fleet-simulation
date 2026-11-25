@@ -220,3 +220,24 @@ The first focused run left the standard picker's parcel in progress because
 the priority picker finished on the same destination and occupied it. The
 fixture now gives the priority picker a distinct destination. The focused
 and full runs passed with the existing occupancy rules.
+
+## M10.1 · Simulation lifecycle
+
+On Python 3.12.3, `python3 -m unittest discover -s tests -v` exited with
+status 0. The run used `PYTHONDONTWRITEBYTECODE=1`. `git diff --check` passed.
+
+```text
+Ran 102 tests in 0.212s
+
+OK
+```
+
+| ID | Scenario and purpose | Input | Expected result | Actual result | Status | Evidence |
+|---|---|---|---|---|---|---|
+| V02, V14 | Initialise a run and expose immutable state | Valid baseline, invalid seed and tick cap, and a robot without energy settings | Initial tick zero, stable snapshot order, and actionable errors for invalid execution inputs | Snapshot stayed unchanged after advancing. Invalid seeds, tick cap and missing energy produced the expected errors. | Pass | `test_initial_snapshot_is_immutable_and_uses_stable_orders`, `test_rejects_invalid_seed_tick_cap_and_missing_run_energy` |
+| V04, V05 | Complete work once and stop on completion | Baseline with a four-tick cap, a four-type fixture, and an empty workload | Finish all feasible work, treat completion at the cap as success, and stop an empty run at tick zero | Baseline deliveries completed at ticks 3 and 4 and its scan at tick 2. The four-type fixture completed all work with the expected assignees. Empty and already terminal runs did not advance. | Pass | `test_run_continues_from_a_step_and_completion_at_cap_takes_precedence`, `test_empty_orders_stop_at_tick_zero_before_fault_checks`, `test_four_robot_types_finish_and_results_ignore_fleet_order` |
+| V07, V08, V11 | Verify fault and charging phases and snapshot replay | Low-energy picker at a dock, seed 37, and an explicit repeat of the same scenario and seed | Fault releases the claim before charging, repair restores charging eligibility, and matching runs produce matching snapshots | Tick 2 faulted the picker with energy 4, tick 4 restored its claim, and tick 5 charged it to 8. Same-seed snapshots matched and seed 1 gave a different trace. | Pass | `test_fault_precedes_charging_and_repair_restores_dock_eligibility`, `test_same_seed_replays_complete_snapshot_progression` |
+| V08, V10 | Preserve work and report bounded execution | Unreachable parcel, recoverable swap and no-refuge swap | Stop unfinished runs at the cap, retain custody and unresolved groups, and count a successful yield only after verified progress | Unreachable work stayed pending. The recoverable swap produced one resolution and completed each parcel once. The no-refuge swap retained both assignments and one unresolved group at tick 7. | Pass | `test_unreachable_work_waits_until_tick_limit_without_inventing_progress`, `test_resolvable_deadlock_retains_custody_and_finishes_once`, `test_no_refuge_deadlock_is_reported_at_cap` |
+
+All 92 previously existing tests and 10 new lifecycle tests passed. V11
+evidence at this stage covers in-memory state progression.
