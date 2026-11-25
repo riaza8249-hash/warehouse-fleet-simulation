@@ -10,6 +10,7 @@ from ..domain.grid import Location, Position, Warehouse
 from ..domain.orders import OrderQueue, OrderRecord, OrderStatus
 from ..domain.robots import RobotState
 from .deadlock import Cycle
+from .metrics import RunMetrics, RunSummary
 from .work import OrderWork, WorkStep
 
 if TYPE_CHECKING:
@@ -62,6 +63,7 @@ class Simulation:
         self._robot_types = {spec.id: spec.type for spec in scenario.robots}
         self._queue = OrderQueue(warehouse, scenario.to_orders())
         self._work = OrderWork(self._queue, self._robots, faults=scenario.faults, seed=seed)
+        self._metrics = RunMetrics()
         self._max_ticks = scenario.max_ticks
         self._tick = 0
         self._last_step: WorkStep | None = None
@@ -105,6 +107,7 @@ class Simulation:
     def _advance(self) -> None:
         next_tick = self._tick + 1
         self._last_step = self._work.step(next_tick)
+        self._metrics.record_tick(self._last_step.events)
         self._tick = next_tick
         self._stop_reason = self._evaluate_stop()
 
@@ -119,3 +122,11 @@ class Simulation:
         while self._stop_reason is None:
             self._advance()
         return self.snapshot()
+
+    def summary(self) -> RunSummary:
+        """Return the final metrics once the simulation has stopped."""
+        if self._stop_reason is None:
+            raise RuntimeError("simulation summary requires a finished run")
+        return self._metrics.summary(
+            self._queue.records_snapshot(), self._robot_types, self._work.deadlocks_resolved
+        )

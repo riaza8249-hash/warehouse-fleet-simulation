@@ -64,7 +64,13 @@ class CLITests(unittest.TestCase):
         self.assertEqual([(event["event_type"], event["tick"], event["order_id"]) for event in events
                           if event["event_type"] in ("delivery", "scan")],
                          [("scan", 2, "O3"), ("delivery", 3, "O1"), ("delivery", 4, "O2")])
-        self.assertEqual(events[-1]["reason"], "all_orders_complete")
+        summary = events[-1]
+        self.assertEqual(summary["reason"], "all_orders_complete")
+        self.assertEqual((summary["delivered_orders"], summary["scans_completed"], summary["faults"],
+                          summary["deadlocks_resolved"]), (2, 1, 0, 0))
+        averages = summary["average_delivery_ticks_by_type"]
+        self.assertEqual(list(averages.items()), [("drone_scanner", None), ("heavy_forklift", 4.0),
+                                                  ("picker", 3.0)])
 
     def test_required_arguments_and_invalid_seed(self):
         for args, message in (
@@ -111,6 +117,7 @@ class CLITests(unittest.TestCase):
         self.assertEqual((release["tick"], release["cargo_location"], release["reason"]), (3, [0, 1], "fault"))
         self.assertIn("fault", [event["event_type"] for event in events])
         self.assertIn("repair", [event["event_type"] for event in events])
+        self.assertEqual(events[-1]["faults"], sum(event["event_type"] == "fault" for event in events))
 
     def test_dock_arrival_and_committed_charging_are_recorded(self):
         path = self.scenario("charge.json", grid=[["floor", "dock"]], robots=[picker("P", 0, 4)],

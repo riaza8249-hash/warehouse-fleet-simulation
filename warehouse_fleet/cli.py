@@ -10,13 +10,14 @@ from .engine.simulation import Simulation
 from .scenario import ScenarioError, load_scenario
 
 
-def _encode(event: Event) -> bytes:
+def _encode(event: Event, **fields: object) -> bytes:
     record = {
         "tick": event.tick,
         "phase": event.phase,
         "sequence": event.sequence,
         "event_type": event.event_type,
         **dict(event.details),
+        **fields,
     }
     return (json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8", errors="backslashreplace")
 
@@ -43,5 +44,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     terminal = Event(state.tick, 5, sequence + 1, "run_stopped", (
         ("reason", state.stop_reason.value), ("unresolved_deadlocks", state.unresolved_deadlocks),
     ))
-    sys.stdout.buffer.write(_encode(terminal))
+    summary = simulation.summary()
+    sys.stdout.buffer.write(_encode(
+        terminal,
+        delivered_orders=summary.delivered_orders,
+        faults=summary.faults,
+        deadlocks_resolved=summary.deadlocks_resolved,
+        average_delivery_ticks_by_type={
+            robot_type: None if mean is None else float(round(mean, 2))
+            for robot_type, mean in summary.average_delivery_ticks_by_type
+        },
+        scans_completed=summary.scans_completed,
+        pending_orders=summary.pending_orders,
+        assigned_orders=summary.assigned_orders,
+    ))
     return 0

@@ -61,7 +61,12 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(all(record.status is OrderStatus.COMPLETED for record in final.orders))
         self.assertEqual(final.pending_order_ids, ())
         self.assertEqual(simulation.step(), final)
+        summary = simulation.summary()
+        self.assertEqual((summary.delivered_orders, summary.scans_completed), (2, 1))
+        self.assertEqual(summary.average_delivery_ticks_by_type,
+                         (("drone_scanner", None), ("heavy_forklift", 4), ("picker", 3)))
         self.assertEqual(simulation.run(), final)
+        self.assertEqual(simulation.summary(), summary)
 
     def test_empty_orders_stop_at_tick_zero_before_fault_checks(self):
         scenario = replace(load_scenario(BASELINE), orders=(), faults=FaultSettings(1, 2))
@@ -72,6 +77,9 @@ class SimulationTests(unittest.TestCase):
         self.assertIsNone(final.last_step)
         self.assertTrue(all(robot.state is RobotState.IDLE for robot in final.robots))
         self.assertEqual(simulation.step(), final)
+        summary = simulation.summary()
+        self.assertEqual((summary.delivered_orders, summary.faults, summary.deadlocks_resolved), (0, 0, 0))
+        self.assertTrue(all(mean is None for _, mean in summary.average_delivery_ticks_by_type))
 
     def test_unreachable_work_waits_until_tick_limit_without_inventing_progress(self):
         scenario = self.load({
@@ -91,6 +99,8 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual((final.robots[0].position.location, final.robots[0].battery), (Location(0, 0), 20))
         self.assertEqual((final.last_step.moves, final.last_step.services), ((), ()))
         self.assertEqual(final.unresolved_deadlocks, ())
+        summary = simulation.summary()
+        self.assertEqual((summary.delivered_orders, summary.pending_orders, summary.assigned_orders), (0, 1, 0))
         self.assertEqual(simulation.run(), final)
 
     def charging_scenario(self):
@@ -116,6 +126,10 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual((step4.robots[0].state, step4.robots[0].battery), (RobotState.CHARGING, 4))
         self.assertEqual(step5.robots[0].battery, 8)
         self.assertEqual(step5.stop_reason, StopReason.TICK_LIMIT)
+        self.assertEqual(simulation.summary().faults, 1)
+        simulation.step()
+        simulation.run()
+        self.assertEqual(simulation.summary().faults, 1)
 
     def test_same_seed_replays_complete_snapshot_progression(self):
         scenario = self.charging_scenario()
@@ -155,6 +169,7 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual((state.stop_reason, state.deadlocks_resolved, state.unresolved_deadlocks),
                          (StopReason.ALL_ORDERS_COMPLETE, 1, ()))
         self.assertTrue(all(record.assignment.generation == 1 for record in state.orders))
+        self.assertEqual(simulation.summary().deadlocks_resolved, 1)
 
     def test_no_refuge_deadlock_is_reported_at_cap(self):
         scenario = self.load({
@@ -163,8 +178,12 @@ class SimulationTests(unittest.TestCase):
             "orders": [parcel_spec("east", [0, 0], [0, 1]), parcel_spec("west", [0, 1], [0, 0])],
             "max_ticks": 7,
         })
-        final = Simulation(scenario, seed=0).run()
+        simulation = Simulation(scenario, seed=0)
+        final = simulation.run()
         self.assertEqual((final.tick, final.stop_reason), (7, StopReason.TICK_LIMIT))
+        summary = simulation.summary()
+        self.assertEqual((summary.deadlocks_resolved, summary.delivered_orders, summary.assigned_orders),
+                         (0, 0, 2))
         self.assertEqual((final.unresolved_deadlocks, final.deadlocks_resolved), ((("A", "B"),), 0))
         self.assertEqual([record.status for record in final.orders], [OrderStatus.IN_PROGRESS] * 2)
         self.assertEqual([record.assignee_id for record in final.orders], ["A", "B"])

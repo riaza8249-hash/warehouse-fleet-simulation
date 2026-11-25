@@ -275,3 +275,31 @@ all 109 tests in 2.232 seconds with `PYTHONDONTWRITEBYTECODE=1`.
 | V01, V02 | Execute unattended and validate input | Baseline, missing flags or scenario file, invalid seed, malformed and invalid JSON scenario data | Baseline completes. Invalid inputs exit nonzero with an error and empty stdout. | Baseline stopped at tick 4. All tested input errors returned status 2 and the expected diagnostics. | Pass | `test_baseline_success_keeps_phase_and_sequence_order`, CLI error tests |
 | V07–V11 | Capture events in execution order | Baseline, seeded cargo fault, charging and recoverable swap | Log actual releases, grants, work, charge and deadlock outcomes in stable order | Release at tick 3 recorded cargo at [0, 1]. Dock arrival was at tick 1 and energy first increased at tick 2. Deadlock detection, yield and resolution appeared at ticks 3, 4 and 5. | Pass | `test_cli.py` event cases |
 | V11 | Compare raw bytes across processes | Identical seeded scenario with non-ASCII IDs, two temporary paths, hash seeds 1 and 99, and ASCII process stdout configuration | Identical UTF-8 bytes with LF endings and no temporary paths | Byte equality, Unicode content, LF and path exclusion assertions passed. | Pass | `test_seeded_raw_bytes_match_across_paths_hash_seeds_and_utf8_stdout` |
+
+## M10.3 · Final metrics
+
+`Simulation.summary()` returns a frozen `RunSummary` after termination.
+The CLI appends the same metrics to the existing `run_stopped` record.
+
+- `delivered_orders` counts final completed parcels. `scans_completed`
+  counts completed scans separately.
+- `faults` counts recorded fault occurrences once per committed tick.
+  `deadlocks_resolved` comes from the resolver's verified resolution count.
+- `average_delivery_ticks_by_type` uses completion tick minus first queue
+  tick and attributes each parcel to its final carrier's type. The API
+  returns exact fractional means in robot-type order, with `None` for a
+  fleet type without a completed parcel. In JSON these means are rounded
+  to two decimal places using ties-to-even and missing means are `null`.
+- `pending_orders` counts queued orders. `assigned_orders` includes assigned
+  orders awaiting service and parcels in progress.
+
+On Python 3.12.3, `python3 -m unittest discover -s tests -v` passed all 111
+tests in 3.459 seconds with `PYTHONDONTWRITEBYTECODE=1`.
+`git diff --check` passed.
+
+| ID | Scenario and purpose | Expected result | Actual result | Status | Evidence |
+|---|---|---|---|---|---|
+| V12 | Baseline scenario and mixed-carrier records | Baseline has two deliveries and one scan. Reassigned deliveries use final carrier type and original queue tick. Types without deliveries have no average. | Baseline picker mean was 3 ticks, forklift mean was 4 ticks and drone mean was null. Controlled records returned exact means of 5/2, 8 and 10/3 in their respective cases. | Pass | `test_metrics.py`, baseline CLI test |
+| V12 | Fault, repair, deadlock and terminal re-reads | Count a fault once, count only verified resolution, and keep terminal metrics stable across repeated reads and run calls | The single-fault fixture stayed at one after replaying terminal calls. Recoverable and no-refuge cases counted one and zero resolutions respectively. | Pass | `test_simulation.py`, CLI fault event comparison |
+| V12 | Empty and incomplete workloads | Completed delivery count stays zero, incomplete orders retain their statuses and empty averages are absent | All expected totals and statuses matched. | Pass | Empty, unreachable and no-refuge simulation tests |
+| V11 | Compare seeded CLI output and the baseline event stream | Match bytes across repeated runs and preserve pre-terminal records from M10.2 | Separate runs matched with the summary present. All 16 baseline pre-terminal records matched commit `8282ffe` byte-for-byte, and prior terminal fields retained their values. | Pass | CLI byte comparison test and baseline command with seed 42 against a temporary archive of `8282ffe` |
