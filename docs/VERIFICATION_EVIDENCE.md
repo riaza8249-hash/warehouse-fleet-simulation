@@ -241,3 +241,37 @@ OK
 
 All 92 previously existing tests and 10 new lifecycle tests passed. V11
 evidence at this stage covers in-memory state progression.
+
+## M10.2 · Command-line execution and event logs
+
+Run from the repository root.
+
+```sh
+python3 -m warehouse_fleet --scenario scenarios/baseline.json --seed 42
+```
+
+Redirect standard output to save the log. It contains compact UTF-8 JSON
+Lines with LF endings. Each record starts with `tick`, `phase`, `sequence`
+and `event_type`, followed by ordered event details. Sequence starts at
+one each tick. Coordinates are zero-based row-column arrays.
+`run_stopped` records the stop reason and unresolved deadlock groups.
+Input errors go to standard error and return status 2. Reaching either
+configured termination condition returns status 0.
+
+| Phase | Event types |
+|---|---|
+| 1 | `repair`, `fault`, `order_released` |
+| 2 | `charge`, `charge_complete`, `dock_claimed`, `assignment`, `order_released` |
+| 3 | `move`, `order_released`, `deadlock_yield_started`, `deadlock_interrupted` |
+| 4 | `pickup`, `delivery`, `scan`, `dock_arrival`, `order_released` |
+| 5 | `deadlock_detected`, `deadlock_interrupted`, `deadlock_resolved`, `run_stopped` |
+
+On Python 3.12.3, `python3 -m unittest discover -s tests -v` passed
+all 109 tests in 2.232 seconds with `PYTHONDONTWRITEBYTECODE=1`.
+`git diff --check` passed.
+
+| ID | Scenario and purpose | Input | Expected result | Actual result | Status | Evidence |
+|---|---|---|---|---|---|---|
+| V01, V02 | Execute unattended and validate input | Baseline, missing flags or scenario file, invalid seed, malformed and invalid JSON scenario data | Baseline completes. Invalid inputs exit nonzero with an error and empty stdout. | Baseline stopped at tick 4. All tested input errors returned status 2 and the expected diagnostics. | Pass | `test_baseline_success_keeps_phase_and_sequence_order`, CLI error tests |
+| V07–V11 | Capture events in execution order | Baseline, seeded cargo fault, charging and recoverable swap | Log actual releases, grants, work, charge and deadlock outcomes in stable order | Release at tick 3 recorded cargo at [0, 1]. Dock arrival was at tick 1 and energy first increased at tick 2. Deadlock detection, yield and resolution appeared at ticks 3, 4 and 5. | Pass | `test_cli.py` event cases |
+| V11 | Compare raw bytes across processes | Identical seeded scenario with non-ASCII IDs, two temporary paths, hash seeds 1 and 99, and ASCII process stdout configuration | Identical UTF-8 bytes with LF endings and no temporary paths | Byte equality, Unicode content, LF and path exclusion assertions passed. | Pass | `test_seeded_raw_bytes_match_across_paths_hash_seeds_and_utf8_stdout` |

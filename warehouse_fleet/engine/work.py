@@ -9,6 +9,7 @@ from ..domain.robots import Robot, RobotState
 from .charging import ChargingManager
 from .deadlock import Cycle, DeadlockEvent, DeadlockResolver, Objective, YieldPlan, wait_dependencies
 from .dispatch import Dispatcher, route_to_work
+from .events import Event, EventLog, coordinates
 from .faults import FaultEvent, FaultManager, FaultPhase, FaultSettings
 from .movement import (
     INSUFFICIENT_RESERVE,
@@ -28,6 +29,7 @@ class WorkStep:
     faults: tuple[FaultEvent, ...] = ()
     repaired: tuple[str, ...] = ()
     deadlocks: tuple[DeadlockEvent, ...] = ()
+    events: tuple[Event, ...] = ()
 
 
 class OrderWork:
@@ -64,29 +66,39 @@ class OrderWork:
     def deadlocks_resolved(self) -> int:
         return self._deadlock.resolved_count
 
-    def _interrupt_for_charge(self, robot: Robot, tick: int) -> None:
+    def _interrupt_for_charge(
+        self, robot: Robot, tick: int, events: EventLog, phase: int, reason: str
+    ) -> None:
         record = self._queue.active_for(robot.id)
         if record is not None and record.assignment is not None:
-            self._queue.release(record.assignment, robot, tick=tick)
+            if self._queue.release(record.assignment, robot, tick=tick):
+                events.record_release(phase, self._queue.record(record.order.id), reason)
         robot.transition(RobotState.NEEDS_DOCK)
 
-    def _prepare_charging(self, tick: int) -> set[str]:
+    def _prepare_charging(self, tick: int, events: EventLog) -> set[str]:
         newly_charged: set[str] = set()
         for robot in self._robots:
-            if (robot.energy is not None and robot.state is RobotState.CHARGING
-                    and self._charging.apply_charge(robot)):
-                robot.transition(RobotState.IDLE)
-                self._charging.release_claim(robot.id)
-                newly_charged.add(robot.id)
+            if robot.energy is not None and robot.state is RobotState.CHARGING:
+                before = robot.battery
+                full = self._charging.apply_charge(robot)
+                if robot.battery > before:
+                    events.emit(2, "charge", robot_id=robot.id, dock=coordinates(robot.location),
+                                energy_added=robot.battery - before, battery=robot.battery)
+                if full:
+                    robot.transition(RobotState.IDLE)
+                    self._charging.release_claim(robot.id)
+                    newly_charged.add(robot.id)
+                    events.emit(2, "charge_complete", robot_id=robot.id, battery=robot.battery)
 
         for robot in self._robots:
             if robot.is_low and robot.state in (RobotState.IDLE, RobotState.WORKING):
-                self._interrupt_for_charge(robot, tick)
+                self._interrupt_for_charge(robot, tick, events, 2, "low_battery")
             if robot.energy is not None and robot.state is RobotState.NEEDS_DOCK:
                 dock = self._charging.request_dock(robot, self._robots)
                 if dock is not None:
                     state = RobotState.CHARGING if robot.location == dock else RobotState.TO_CHARGE
                     robot.transition(state)
+                    events.emit(2, "dock_claimed", robot_id=robot.id, dock=coordinates(dock))
         return newly_charged
 
     def _lose_claim(self, robot: Robot) -> None:
@@ -120,10 +132,10 @@ class OrderWork:
         # that preserves reserve may cross the low threshold after commitment.
         return route_to_work(warehouse, robot, record, excluded=excluded)
 
-    def _apply_energy_denial(self, decision: MoveDecision, tick: int) -> None:
+    def _apply_energy_denial(self, decision: MoveDecision, tick: int, events: EventLog) -> None:
         robot = self._by_id[decision.intent.robot_id]
         if decision.reason == INSUFFICIENT_RESERVE and robot.state is RobotState.WORKING:
-            self._interrupt_for_charge(robot, tick)
+            self._interrupt_for_charge(robot, tick, events, 3, "insufficient_reserve")
         elif decision.reason == UNSAFE_DOCK_ROUTE and robot.state is RobotState.TO_CHARGE:
             self._lose_claim(robot)
 
@@ -195,23 +207,27 @@ class OrderWork:
         queue = self._queue
         if type(tick) is not int or tick < queue.latest_tick:
             raise ValueError("work tick must be an integer at or after the latest queue update")
+        events = EventLog(tick)
         self._movement.begin_tick(tick, self._robots)
-        fault_phase = (self._faults.apply(tick, self._robots, queue, self._charging)
+        fault_phase = (self._faults.apply(tick, self._robots, queue, self._charging, events=events)
                        if self._faults is not None else FaultPhase())
-        newly_charged = self._prepare_charging(tick)
+        newly_charged = self._prepare_charging(tick, events)
         plan = self._dispatcher.plan(
             queue, (robot for robot in self._robots if robot.id not in newly_charged), self._charging
         )
         for robot_id in plan.needs_charge:
-            self._interrupt_for_charge(self._by_id[robot_id], tick)
+            self._interrupt_for_charge(self._by_id[robot_id], tick, events, 2, "dispatch_reserve")
 
         assignments: list[Assignment] = []
         routes: dict[str, Route | None] = {}
         for proposal in plan.assignments:
             robot = self._by_id[proposal.robot_id]
-            assignments.append(queue.assign(proposal.order_id, robot, tick=tick))
+            assignment = queue.assign(proposal.order_id, robot, tick=tick)
+            assignments.append(assignment)
             robot.transition(RobotState.WORKING)
             routes[robot.id] = proposal.route
+            events.emit(2, "assignment", robot_id=robot.id, order_id=assignment.order_id,
+                        generation=assignment.generation)
 
         active = {
             robot.id: record
@@ -222,6 +238,8 @@ class OrderWork:
         yield_plan, deadlock_events = self._deadlock.propose_yield(
             self._by_id, self._objectives(), self._safe_yield
         )
+        for event in deadlock_events:
+            self._record_deadlock(events, 3, event)
         yielding = yield_plan.robot_id if yield_plan is not None else None
         intents = []
         for robot in self._robots:
@@ -252,7 +270,7 @@ class OrderWork:
         for decision in primary:
             if decision.approved:
                 continue
-            self._apply_energy_denial(decision, tick)
+            self._apply_energy_denial(decision, tick, events)
             if decision.blocker_id is None or decision.intent.robot_id == yielding:
                 continue
             intent = decision.intent
@@ -272,14 +290,19 @@ class OrderWork:
         alternate_decisions = self._movement.request(alternates) if alternates else ()
         for decision in alternate_decisions:
             if not decision.approved:
-                self._apply_energy_denial(decision, tick)
+                self._apply_energy_denial(decision, tick, events)
         moves = self._movement.commit_batch()
+        for intent in moves:
+            events.emit(3, "move", robot_id=intent.robot_id, layer=intent.layer.value,
+                        source=coordinates(intent.source), target=coordinates(intent.target),
+                        energy_cost=intent.energy_cost, battery=self._by_id[intent.robot_id].battery)
         for intent in moves:
             robot = self._by_id[intent.robot_id]
             if robot.state is RobotState.TO_CHARGE and self._charging.dock_for(robot.id) == robot.location:
                 robot.transition(RobotState.CHARGING)
+                events.emit(4, "dock_arrival", robot_id=robot.id, dock=coordinates(robot.location))
             elif robot.state is RobotState.WORKING and robot.is_low:
-                self._interrupt_for_charge(robot, tick)
+                self._interrupt_for_charge(robot, tick, events, 4, "low_battery")
 
         eligible = self._objectives()
         dependencies = wait_dependencies(
@@ -297,11 +320,23 @@ class OrderWork:
                 continue
             if record.order.kind is OrderKind.PARCEL and record.status is OrderStatus.ASSIGNED:
                 services.append(queue.pickup(record.assignment, robot, tick=tick))
+                event_type = "pickup"
             else:
                 services.append(queue.complete(record.assignment, robot, tick=tick))
                 robot.transition(RobotState.IDLE)
-        deadlock_events += self._deadlock.observe_progress(
+                event_type = "delivery" if record.order.kind is OrderKind.PARCEL else "scan"
+            events.emit(4, event_type, robot_id=robot.id, order_id=record.order.id,
+                        location=coordinates(robot.location))
+        observed = self._deadlock.observe_progress(
             tick, dependencies, yield_plan, moves, movement_objectives
         )
+        for event in observed:
+            self._record_deadlock(events, 5, event)
         return WorkStep(tuple(assignments), moves, tuple(services), fault_phase.faults,
-                        fault_phase.repaired, deadlock_events)
+                        fault_phase.repaired, deadlock_events + observed, events.snapshot())
+
+    @staticmethod
+    def _record_deadlock(events: EventLog, phase: int, event: DeadlockEvent) -> None:
+        refuge = None if event.refuge is None else coordinates(event.refuge)
+        events.emit(phase, f"deadlock_{event.kind}", members=event.members,
+                    robot_id=event.robot_id, refuge=refuge)
