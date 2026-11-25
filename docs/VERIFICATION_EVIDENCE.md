@@ -303,3 +303,52 @@ tests in 3.459 seconds with `PYTHONDONTWRITEBYTECODE=1`.
 | V12 | Fault, repair, deadlock and terminal re-reads | Count a fault once, count only verified resolution, and keep terminal metrics stable across repeated reads and run calls | The single-fault fixture stayed at one after replaying terminal calls. Recoverable and no-refuge cases counted one and zero resolutions respectively. | Pass | `test_simulation.py`, CLI fault event comparison |
 | V12 | Empty and incomplete workloads | Completed delivery count stays zero, incomplete orders retain their statuses and empty averages are absent | All expected totals and statuses matched. | Pass | Empty, unreachable and no-refuge simulation tests |
 | V11 | Compare seeded CLI output and the baseline event stream | Match bytes across repeated runs and preserve pre-terminal records from M10.2 | Separate runs matched with the summary present. All 16 baseline pre-terminal records matched commit `8282ffe` byte-for-byte, and prior terminal fields retained their values. | Pass | CLI byte comparison test and baseline command with seed 42 against a temporary archive of `8282ffe` |
+
+## M10.4 · Assessment verification
+
+Python 3.12.3 and Coverage.py 7.17.5 on Linux x86_64. The before and after
+measurements use `coverage run --branch --source=warehouse_fleet -m unittest
+discover -s tests -v`. Coverage JSON supplies the separate branch denominator.
+The smoke tests also invoke the real module CLI in child processes. The numeric
+coverage measurement comes from the test runner and its in-process CLI tests.
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Tests passed | 111 | 115 |
+| Branch destinations covered | 546 of 612 | 558 of 612 |
+| Branch coverage | 89.22% | 91.18% |
+| Statements covered | 1545 of 1633 | 1584 of 1633 |
+| Combined Coverage.py score | 93.14% | 95.41% |
+
+Four tests cover the CLI success and loader error paths, premature summary
+access, missing and duplicate dock claims, and overlapping coordinator ticks.
+The remaining 54 branch destinations include the module entry shim (covered
+by subprocess smoke tests), defensive order/state errors, alternative recovery
+paths, some conflicting fleet/claim inputs, and fault-manager misuse guards.
+Use `coverage report -m` or `coverage json` to locate remaining arcs.
+The import audit parsed all production modules against Python 3.11 syntax
+and found only standard-library absolute import roots. CPython 3.12.3 was
+the runtime used for execution.
+
+### Task 4 planner experiment
+
+`PYTHONDONTWRITEBYTECODE=1 python3 -m tools.measure_planners` on CPython
+3.12.3, Linux x86_64, recursion limit 1000. Both planners returned the
+same 38-move route on a 20×20 floor grid from (0, 0) to (19, 19).
+
+| Planner | Median of 21 untraced calls | Peak traced allocations for a separate call |
+|---|---:|---:|
+| Iterative BFS | 4,957,057 ns | 49,160 bytes |
+| Recursive BFS | 5,653,998 ns | 45,896 bytes |
+
+On the 1,001-cell corridor iterative BFS succeeded. Recursive BFS
+raised `RouteRecursionLimit`. The traced peak measures Python allocations
+seen by tracemalloc. It does not measure whole-process or native-stack
+memory. Timings describe this fixture and interpreter run.
+
+### Assessment provenance
+
+The audit covers the baseline's 21 requirement IDs and the approved M9
+profile. The full original brief, student ID and confirmed word limit were
+unavailable. The technical report remains a draft. The four editable UML
+diagrams were rendered with PlantUML 1.2025.10.

@@ -1,0 +1,130 @@
+@startuml domain
+!pragma layout smetana
+title Figure 1 - Warehouse fleet class diagram
+hide empty members
+abstract class Robot {
+  +position : Position
+  +battery : int
+  +state : RobotState
+  +can_enter(kind : CellKind) : bool
+  +can_service(kind, load) : bool
+  +dispatch_preference() : int
+  +commit_move(target, energy_cost)
+}
+class PickerRobot
+class PriorityPickerRobot
+class HeavyForklift
+class DroneScanner
+class Warehouse
+class Position <<immutable>>
+class Location <<immutable>>
+enum Layer
+enum CellKind
+class EnergySettings <<immutable>>
+class Order <<immutable>>
+class OrderRecord <<immutable>>
+class Assignment <<immutable>>
+class OrderQueue {
+  +pending_snapshot()
+  +assign()
+  +pickup()
+  +complete()
+  +release()
+}
+Robot <|-- PickerRobot
+PickerRobot <|-- PriorityPickerRobot
+Robot <|-- HeavyForklift
+Robot <|-- DroneScanner
+Robot --> Position
+Robot --> EnergySettings
+Position --> Location
+Position --> Layer
+Warehouse --> Location : keys
+Warehouse --> CellKind : terrain
+Order --> Location : endpoints
+OrderQueue --> Warehouse
+OrderQueue "1" *-- "0..*" OrderRecord
+OrderRecord --> Order
+OrderRecord --> Assignment : latest token
+Assignment ..> Robot : robot ID
+@enduml
+
+@startuml components
+!pragma layout smetana
+title Figure 2 - Warehouse fleet component diagram
+component "CLI" as CLI
+component "Scenario loader" as Scenario
+component Simulation
+component OrderWork
+component Dispatcher
+component Navigation
+component MovementCoordinator
+component ChargingManager
+component FaultManager
+component DeadlockResolver
+component EventLog
+component RunMetrics
+component "Domain models" as Domain
+CLI --> Scenario : validate JSON
+CLI --> Simulation : step and summarize
+Simulation --> Scenario : build fleet and orders
+Simulation --> OrderWork : advance tick
+Simulation --> RunMetrics
+Simulation --> Domain
+OrderWork --> Dispatcher
+OrderWork --> MovementCoordinator
+OrderWork --> ChargingManager
+OrderWork --> FaultManager
+OrderWork --> DeadlockResolver
+OrderWork --> EventLog
+OrderWork --> Domain : custody and robot state
+Dispatcher --> Navigation
+ChargingManager --> Navigation
+DeadlockResolver --> Navigation
+MovementCoordinator --> Navigation
+MovementCoordinator --> ChargingManager : reserve checks
+FaultManager --> Domain : requeue work
+FaultManager --> ChargingManager : release claims
+FaultManager --> EventLog
+OrderWork --> Navigation : alternate routes
+@enduml
+
+@startuml movement
+!pragma layout smetana
+title Figure 3 - Movement refusal and alternate approval
+participant OrderWork
+participant MovementCoordinator
+participant Navigation
+participant Robot
+OrderWork -> MovementCoordinator : begin_tick snapshots occupancy
+OrderWork -> MovementCoordinator : request primary intent
+MovementCoordinator --> OrderWork : refusal with blocker
+OrderWork -> Navigation : plan excluding blocked cell
+Navigation --> OrderWork : alternate route
+OrderWork -> MovementCoordinator : request alternate first step
+MovementCoordinator --> OrderWork : approved reservation
+OrderWork -> MovementCoordinator : commit_batch
+MovementCoordinator -> Robot : commit_move and debit
+@enduml
+
+@startuml activity
+!pragma layout smetana
+title Figure 4 - Robot state transitions
+[*] --> Idle
+Idle --> Working : assigned work
+Working --> Idle : service complete
+Idle --> NeedsDock : low energy or reserve
+Working --> NeedsDock : release work
+NeedsDock --> ToCharge : claim dock
+NeedsDock --> Charging : claim current dock
+ToCharge --> NeedsDock : lose valid route or claim
+ToCharge --> Charging : arrive
+Charging --> Idle : full
+Idle --> Faulted
+Working --> Faulted
+NeedsDock --> Faulted
+ToCharge --> Faulted
+Charging --> Faulted
+Faulted --> Idle : repaired with sufficient energy
+Faulted --> NeedsDock : repaired below threshold
+@enduml
