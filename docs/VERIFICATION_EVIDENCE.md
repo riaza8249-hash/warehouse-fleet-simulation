@@ -346,9 +346,36 @@ raised `RouteRecursionLimit`. The traced peak measures Python allocations
 seen by tracemalloc. It does not measure whole-process or native-stack
 memory. Timings describe this fixture and interpreter run.
 
-### Assessment provenance
+### Initial assessment provenance
 
 The audit covers the baseline's 21 requirement IDs and the approved M9
 profile. The full original brief, student ID and confirmed word limit were
-unavailable. The technical report remains a draft. The four editable UML
+unavailable. The existing technical report was unavailable for audit. The four editable UML
 diagrams were rendered with PlantUML 1.2025.10.
+
+### Final brief and regression audit
+
+The original 2026/27 module 2219 brief confirms the 2,500-word limit,
+2,750-word maximum with allowance, and a delivery deadline of 14 January
+2027 at 17:00. It requires a separate Word or PDF report covering Tasks 1,
+3 and 4. The existing report and AI declaration were unavailable, so the
+word count, citations, formatting and declaration could not be verified.
+
+CPython 3.12.3 with Coverage.py 7.18.0 measured 559 of 612 branch
+destinations (91.34%) and 1,586 of 1,633 statements (97.12%). The combined
+Coverage.py score was 95.55%. All 116 tests passed under the coverage
+command in the README. The 53 unmeasured branch destinations still
+include the subprocess-only module entry shim, defensive transition
+and input guards, and alternative recovery paths.
+
+The additional zero-battery test verifies that a rejected move preserves
+position and energy. The subprocess fixture with nonzero fault
+probability matches raw bytes for seed 53 across hash seeds and paths.
+Using seed 42 gives a different trace with a first fault at tick 2,
+compared with tick 3 for seed 53. Tests cover malformed JSON, coordinate
+and identity validation, impossible assignments, docks, faults, deadlock
+and termination with all four types exercised across the suite.
+
+The history before this audit had 15 commits dated 24–25 November 2026.
+The audit adds genuine verification and documentation work. The dates
+do not demonstrate work distributed across the module.

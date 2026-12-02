@@ -3,29 +3,66 @@
 title Figure 1 - Warehouse fleet class diagram
 hide empty members
 abstract class Robot {
+  {static} +START_LAYER : Layer | None
+  -_position : Position
+  -_battery : int
+  -_state : RobotState
   +position : Position
   +battery : int
   +state : RobotState
-  +can_enter(kind : CellKind) : bool
-  +can_service(kind, load) : bool
+  {abstract} +can_enter(kind : CellKind) : bool
+  {abstract} +can_service(kind, load) : bool
   +dispatch_preference() : int
   +commit_move(target, energy_cost)
+  +validate_move(target, energy_cost)
+  +transition(state)
+  +accept_charge(amount)
 }
 class PickerRobot
 class PriorityPickerRobot
 class HeavyForklift
 class DroneScanner
-class Warehouse
-class Position <<immutable>>
-class Location <<immutable>>
+class Warehouse {
+  -_cells : Mapping<Location, CellKind>
+  +rows : int
+  +columns : int
+  +kind_at(location) : CellKind
+  +neighbours(location) : tuple<Location>
+}
+class Position <<immutable>> {
+  +location : Location
+  +layer : Layer
+}
+class Location <<immutable>> {
+  +row : int
+  +column : int
+}
 enum Layer
 enum CellKind
 class EnergySettings <<immutable>>
-class Order <<immutable>>
-class OrderRecord <<immutable>>
-class Assignment <<immutable>>
+class Order <<immutable>> {
+  +id : str
+  +kind : OrderKind
+  +source : Location
+  +destination : Location | None
+  +load : str | None
+  +can_be_serviced_by(robot) : bool
+}
+class OrderRecord <<immutable>> {
+  +status : OrderStatus
+  +first_queue_tick : int
+  +completion_tick : int | None
+  +cargo_location : Location | None
+}
+class Assignment <<immutable>> {
+  +order_id : str
+  +robot_id : str
+  +generation : int
+}
 class OrderQueue {
-  +pending_snapshot()
+  -_records : dict<str, OrderRecord>
+  +pending_snapshot() : tuple<OrderRecord>
+  +records_snapshot() : tuple<OrderRecord>
   +assign()
   +pickup()
   +complete()
@@ -120,11 +157,11 @@ NeedsDock --> Charging : claim current dock
 ToCharge --> NeedsDock : lose valid route or claim
 ToCharge --> Charging : arrive
 Charging --> Idle : full
-Idle --> Faulted
-Working --> Faulted
-NeedsDock --> Faulted
-ToCharge --> Faulted
-Charging --> Faulted
+Idle --> Faulted : fault draw
+Working --> Faulted : fault draw
+NeedsDock --> Faulted : fault draw
+ToCharge --> Faulted : fault draw
+Charging --> Faulted : fault draw
 Faulted --> Idle : repaired with sufficient energy
 Faulted --> NeedsDock : repaired below threshold
 @enduml

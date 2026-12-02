@@ -7,7 +7,7 @@ from warehouse_fleet.cli import main
 from warehouse_fleet.domain.grid import CellKind, Layer, Location, Position, Warehouse
 from warehouse_fleet.domain.robots import EnergySettings, PickerRobot, RobotState
 from warehouse_fleet.engine.charging import ChargingManager
-from warehouse_fleet.engine.movement import MovementCoordinator
+from warehouse_fleet.engine.movement import MoveIntent, MovementCoordinator
 from warehouse_fleet.engine.simulation import Simulation
 from warehouse_fleet.scenario import load_scenario
 
@@ -61,3 +61,16 @@ class AssessmentBoundaryTests(unittest.TestCase):
         self.assertEqual(coordinator.commit_batch(), ())
         coordinator.begin_tick(2, [robot])
         self.assertEqual(coordinator.commit_batch(), ())
+
+    def test_exhausted_robot_holds_its_cell_without_debit(self):
+        start, target = Location(0, 0), Location(0, 1)
+        warehouse = Warehouse([[CellKind.FLOOR, CellKind.FLOOR, CellKind.DOCK]])
+        robot = PickerRobot("P", Position(start, Layer.GROUND),
+                            energy=EnergySettings(8, 0, 1, 0, 4))
+        robot.transition(RobotState.WORKING)
+        coordinator = MovementCoordinator(warehouse)
+        coordinator.begin_tick(1, [robot])
+        decision, = coordinator.request([MoveIntent("P", Layer.GROUND, start, target)])
+        self.assertFalse(decision.approved)
+        self.assertEqual(coordinator.commit_batch(), ())
+        self.assertEqual((robot.location, robot.battery), (start, 0))

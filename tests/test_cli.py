@@ -108,6 +108,12 @@ class CLITests(unittest.TestCase):
         second = self.invoke("--scenario", second_path, "--seed", 53, hash_seed="99")
         self.assertEqual((first.returncode, second.returncode, first.stderr, second.stderr), (0, 0, b"", b""))
         self.assertEqual(first.stdout, second.stdout)
+        different = self.invoke("--scenario", first_path, "--seed", 42)
+        self.assertEqual((different.returncode, different.stderr), (0, b""))
+        self.assertNotEqual(first.stdout, different.stdout)
+        alternate_events = [json.loads(line) for line in different.stdout.splitlines()]
+        first_fault = next(event for event in alternate_events if event["event_type"] == "fault")
+        self.assertEqual(first_fault["tick"], 2)
         self.assertIn("箱".encode(), first.stdout)
         self.assertTrue(first.stdout.endswith(b"\n"))
         self.assertNotIn(b"\r", first.stdout)

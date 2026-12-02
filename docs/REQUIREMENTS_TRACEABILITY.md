@@ -1,10 +1,11 @@
 # Requirements traceability
 
-The original assignment document was unavailable in the checkout and Git
-history. This audit uses the requirement IDs and assessment clauses recorded
-in the [implementation baseline](IMPLEMENTATION_BASELINE.md), supplemented by
-the confirmed fourth-robot requirement and approved M9 design. The complete
-original brief is needed to verify the mapping and any additional clauses.
+Audited against the original 2026/27 module 2219 brief, *LogiTech Warehouse
+Fleet Simulation Engine*. The brief lists handout week 8 October 2026 and
+a 14 January 2027 deadline. The IDs below are project IDs. F01–F12 cover
+System Requirements 1–6 and Task 2 clauses 1–6. N03 covers Task 1 clauses
+1–2, N04 covers Task 3 clauses 1–3, N05 and N06 cover the three Task 4
+topics, and N07–N09 cover submission, report guidance, and Part B.
 
 | ID | Required behaviour | Implementation or evidence owner | Verification | Result and limitation |
 |---|---|---|---|---|
@@ -22,10 +23,11 @@ original brief is needed to verify the mapping and any additional clauses.
 | F12 | Report deliveries, faults, verified resolutions and per-type means | `RunMetrics`, `RunSummary`, `cli.main` | V12, `test_metrics`, CLI and simulation terminal checks | Pass, scans have a separate count and zero deliveries yield no mean |
 | N01 | Python 3.11+, modular CLI and stdlib production | Package imports and CLI | V13, import audit and clean extraction smoke test | Standard library only. Runtime tested on Python 3.12.3. |
 | N02 | Typed domain, encapsulated state and safe snapshots | `domain`, `SimulationSnapshot`, `RunSummary` | V14, `test_domain`, initial snapshot test | Pass for tested aliasing and transitions |
-| N03 | Domain analysis and class, state and movement sequence UML | Baseline domain analysis, `docs/warehouse_fleet.puml` | V15, compare editable diagrams with concrete modules and movement tests | Sources prepared for assessment, mark pending original-brief check |
+| N03 | Domain analysis and class, state and movement sequence UML | Baseline domain analysis, `docs/warehouse_fleet.puml` | V15, compare editable diagrams with concrete modules and movement tests | Editable sources prepared. Figure references in the Word report remain unverified. |
 | N04 | Automated normal, edge and invalid-input tests, branch coverage and replay evidence | `tests/`, `VERIFICATION_EVIDENCE.md` | V16, unittest, Coverage.py and raw subprocess comparison | Measured results and residual branches recorded in verification evidence |
-| N05 | Evaluate reference semantics, mutability and planner trade-offs | Technical report, `engine.navigation` | V17, controlled planner run and `test_navigation` | Measured evaluation prepared, final assessment review pending |
+| N05 | Evaluate reference semantics, mutability and planner trade-offs | Technical report, `engine.navigation` | V17, controlled planner run and `test_navigation` | Planner experiment recorded. Report discussion of references, aliasing, the call stack, and extensibility remains unaudited. |
 | N06 | Verify standard fleet before introducing fourth robot and inspect extension | Git checkpoints `c73f855` and `acc44d5` | V18, baseline and priority-picker tests, M9 diff | Pass, checkpoint precedes subtype addition |
-| N07 | Separate report covering Tasks 1, 3 and 4, layout, appendices and references | Technical report and baseline checklist | V19, compare report with known checklist | Draft only. Student ID, confirmed word limit and original brief unavailable. |
-| N08 | Runnable source ZIP with tests, sample scenario/log and authentic Git history | README, source ZIP and Git bundle | V20, archive extraction, suite, CLI comparison and bundle check | Verify against package evidence. History distribution across the module is unverified. |
+| N07 | Separate report covering Tasks 1, 3 and 4, layout, appendices and references | Technical report and baseline checklist | V19, compare report with known checklist | Blocked. Existing Word report and student ID unavailable. Brief confirms 2,500 words and a 2,750-word maximum. Structure, formatting, citations and appendices could not be audited. |
+| N08 | Runnable source ZIP with tests, sample scenario/log and authentic Git history | README, source ZIP and Git bundle | V20, archive extraction, suite, CLI comparison and bundle check | Verify against package evidence. History spans 24–25 November and the assessment audit commit. This does not establish distribution across the module. |
 | N09 | Fifteen-minute face-to-face presentation | Student assessment presentation | V21, timed rehearsal | Pending. Live presentation and rehearsal are outside this preparation. |
+| N10 | Follow institutional AI guidance and complete the AI declaration if applicable | Student submission | Review declaration and course policy | Pending. Declaration unavailable. |
